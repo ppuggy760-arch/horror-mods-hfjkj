@@ -1,0 +1,15 @@
+{
+  "name": "scooter-mayhem",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ragdoll scooter stunt game: levels, jointed 2D riders, blood and gore. HTML5 canvas + planck.js physics.",
+  "type": "module",
+  "scripts": {
+    "serve": "npx --yes http-server -c-1 -p 8080 .",
+    "check": "node tools/level-check.mjs",
+    "check:full": "node tools/level-check.mjs --timing"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

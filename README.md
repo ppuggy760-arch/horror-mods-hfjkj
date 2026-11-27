@@ -4,6 +4,10 @@ A ragdoll stunt game in the style of Happy Wheels, on an electric scooter. Ride 
 spike pits, saw blades, landmines, wrecking balls and crushers. The rider is a jointed 2D human —
 arms, legs and head can come off — and you win by reaching the finish flag with your head still attached.
 
+Each level is set in front of a real 360° photo panorama, with photo-textured ground, wood and metal.
+The rider is a detailed, shaded stunt rider (helmet, stubble, tee, denim shorts, trainers) on a
+modern e-scooter with a working headlight.
+
 It runs in any modern browser, on phones and computers. Nothing to install.
 
 ## Play
@@ -22,17 +26,17 @@ Hold a lean button in the air to flip. Blood and gore can be switched off on the
 
 ## Levels
 
-1. **First Ride** — hills, a spike pit and two mines
-2. **Spike Valley** — jumps over spike pits
-3. **Sawmill** — saw blades that move up and down
-4. **Minefield** — mines everywhere
-5. **Wrecking Yard** — swinging wrecking balls and crushers
-6. **The Gauntlet** — everything, ending in a 10 m jump
+1. **First Ride** — hills, a spike pit and two mines, down a suburban street
+2. **Spike Valley** — jumps over spike pits in a rocky desert
+3. **Sawmill** — saw blades that move up and down, in a misty pine forest
+4. **Minefield** — mines everywhere, on mine-dump flats at sunset
+5. **Wrecking Yard** — swinging wrecking balls and crushers in a freight yard at dusk
+6. **The Gauntlet** — everything, ending in a 10 m jump, under a burning sky
 
 ## Working on it
 
 The whole game is `index.html`; the physics engine is [planck.js](https://github.com/piqnt/planck.js)
-in `vendor/`. `CLAUDE.md` explains how the code is laid out, how the ragdoll and gore work, and how to
+in `vendor/` and the photos are in `assets/` (rebuild them with `python3 tools/make-assets.py`). `CLAUDE.md` explains how the code is laid out, how the ragdoll and gore work, and how to
 build levels.
 
 To check that every level can still be finished after a change:
@@ -46,3 +50,6 @@ npm run check
 ## Credits
 
 Physics: planck.js (MIT licence, see `vendor/LICENSE-planck.txt`).
+
+Photos: panoramas and textures from [Poly Haven](https://polyhaven.com), CC0 (public domain). The full
+list is in `assets/CREDITS.md`.

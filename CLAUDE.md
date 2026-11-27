@@ -6,10 +6,14 @@ the run ends when the rider dies or comes off the scooter.
 
 ## Layout
 
-- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 870 lines). No build step.
+- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 1,470 lines). No build step.
 - `vendor/planck.min.js` — planck.js 1.4.2 (a JavaScript port of Box2D), MIT, see `vendor/LICENSE-planck.txt`.
+- `assets/bg/*.jpg` — one photo panorama strip per theme; `assets/tex/*.jpg` — 512 px photo textures.
+  All CC0 from Poly Haven, listed in `assets/CREDITS.md` (about 2.2 MB in total).
 - `tools/level-check.mjs` — headless test that drives the real game and checks every level can be finished.
-- The only network request is Google Fonts (Bungee + Rubik); the game works without it.
+- `tools/make-assets.py` — rebuilds `assets/` from the Poly Haven originals (crop, resize, colour grade).
+- The only network request is Google Fonts (Bungee + Rubik); the game works without it. The photos are local
+  files and load as plain `<img>`s, so `file://` works. If they are missing, everything falls back to drawn art.
 
 Run it by opening `index.html` in a browser, or `npm run serve` and visit http://localhost:8080.
 
@@ -19,7 +23,8 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 |---|---|
 | storage | `store` (localStorage, wrapped in try/catch), `S` settings: `gore`, `sound`, `best` times |
 | audio | synthesised Web Audio: engine hum `eng`, one-shot `sfx(type)` (splat, crunch, thud, clang, boom, win) |
-| themes | `THEMES`: sky, hills, ground colours and background decoration per level |
+| themes | `THEMES`: per level, the photo background (`photo`), ground textures, grass, tints, and the old drawn-art colours used as a fallback |
+| photos | `IMG` (loaded images), `loadImg`, `needBg(theme)` (backgrounds load on demand), `pat(name, tileMetres)` (cached world-scaled patterns) |
 | level building | `Terrain()` builder and the `LEVELS` array |
 | game state | `buildLevel(idx)`, `groundY(x)`, `groundAngle(x)`, the global `G` for the current run |
 | hazards | `makeHazard(spec)`: spikes, mine, saw, crate, ball (wrecking ball), crusher |
@@ -27,7 +32,7 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 | contacts | `onBegin` (mines), `onPostSolve` (impacts, saws, spikes) |
 | gore | `applyHit`, `sawHit`, `impale`, `sever`, `kill`, `explode`, blood `spray`, wounds, splats |
 | simulation | `control()` (motor, lean, assists, pose motors), `physStep()`, `updateFx(dt)` |
-| camera + render | canvas drawing: background, terrain, hazards, scooter, rider (`drawPart`), particles |
+| camera + render | canvas drawing: background, terrain, hazards, scooter, rider (`drawPart`), particles; see "Rendering" below |
 | UI | menu, HUD, result card, keyboard and touch pads |
 | loop | `requestAnimationFrame` loop with a fixed physics step, plus the `window.__SM` test hooks |
 
@@ -67,6 +72,30 @@ In `control()`, only when no lean button is held:
 Leaning applies ±240 N·m to the frame and ±60 N·m to the chest, capped at 4.2 rad/s, so flips still work.
 If you change masses, wheel positions or the motor, re-run `npm run check` — the rider is tall and the
 scooter is short, so it flips backwards easily without these.
+
+## Rendering
+
+- **Background** (`drawBackground`): a 360° panorama strip (40° above to 30° below the horizon, horizon at
+  57.1% of its height) tiled sideways and scrolled at 4.5% of camera speed. Above it, a gradient from
+  `photo.zen` to `photo.top`; below it, the bottom of the photo mirrored and darkened (seen in pits and
+  jumps). `photo.off` (0–1) picks which part of the panorama shows at the start. The horizon barely moves
+  with the camera because the scenery is far away. `drawBackgroundVec` is the old drawn version, the fallback.
+- **Terrain** (`drawTerrain`): the `body` texture fills the ground, then 4 offset layers of shade darken it with
+  depth. Walkable segments (not pit walls) get a `band`-metre top layer of `topTex`, a rim light and optional
+  grass `blades`. `gtint` colour-grades the ground to match a dark photo. `drawTerrainVec` is the fallback.
+- **Patterns**: `pat(name, tile)` returns a `CanvasPattern` scaled so one image covers `tile` metres, or `null`
+  until the image has loaded. Always give a colour fallback: `ctx.fillStyle = pat('planks', 0.8) || '#a86b32'`.
+  Patterns are anchored to the current transform, so a texture filled after `rotate()` turns with the body.
+- **Rider** (`drawUA`, `drawFA`, `drawTH`, `drawSH`, `drawFoot`, `drawPelvis`, `drawChest`, `drawHead`): an original
+  character, not a copy of any existing game's. Each draws in its body's local frame and must leave its
+  outline as the current path, because `drawPart` clips wounds to it. Shading uses `cylG(upLocal(), …)`:
+  `upLocal()` gives world-up in local coordinates, so a tumbling body stays lit from above. `PAL` is the
+  near-side palette; `PALF` is the same colours darkened for far-side limbs.
+- **Scooter**: `drawWheel` (tyre tread, alloy spokes, front disc or rear hub motor), `drawScooter`, `drawShadow`
+  (contact shadow) and `drawBeam` (additive headlight cone on themes with `beam`). Dust (`fx` type `dust`, theme
+  `dust` colour) comes off the rear wheel under gas.
+- Headless software rendering takes about 15 ms per frame at 844×390 @2×, mostly the background photo and grass;
+  real GPUs are far faster. Keep full-screen layers few (no extra clip-and-stroke passes over the terrain).
 
 ## Gore and damage
 
@@ -123,6 +152,8 @@ npm run check        # ~5 s: gas-only and geometry runs for every level
 npm run check:full   # a few minutes: also finds a working timing for every saw, ball and crusher
 ```
 Use `--levels 2,4` to check some levels and `--shots` to save screenshots to `test-output/`.
+Background photos load on demand, so a screenshot taken right after `start(i)` may still show the drawn
+fallback; wait a moment first.
 Run `npm run check` after any change to physics, terrain or hazards, and `check:full` after changing
 moving hazards. A level that fails `geometry` cannot be finished by anyone.
 
@@ -133,3 +164,5 @@ moving hazards. A level that fails `geometry` cannot be finished by anyone.
 - Mobile first: touch pads are the main controls, the canvas is capped at 2× device pixel ratio, and
   layouts must work from a 360 px wide portrait phone up to desktop.
 - Colours: asphalt `#14161b`, hazard yellow `#ffd21f`, blood red `#d3121f`; fonts Bungee and Rubik.
+- New photos must be CC0 or similarly free (Poly Haven is the source so far). Add them to
+  `tools/make-assets.py` and `assets/CREDITS.md`, keep backgrounds around 250 KB and textures 512 px.

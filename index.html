@@ -4,6 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Scooter Mayhem</title>
+<meta name="description" content="A ragdoll stunt game on an electric scooter. Six photo-real levels of spikes, saw blades, landmines, wrecking balls and crushers. Free to play in your browser, on a phone or a computer.">
+<meta name="theme-color" content="#14161b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Scooter Mayhem">
+<meta property="og:title" content="Scooter Mayhem">
+<meta property="og:description" content="Ragdoll stunts on an e-scooter. Six levels of spikes, saws, mines and wrecking balls. Free in your browser.">
+<meta property="og:url" content="https://ppuggy760-arch.github.io/horror-mods-hfjkj/">
+<meta property="og:image" content="https://ppuggy760-arch.github.io/horror-mods-hfjkj/assets/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A rider on an electric scooter jumping over a spike pit in a rocky desert">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Scooter Mayhem">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -63,6 +83,8 @@ h1 span{color:var(--ink)}
 .help div{display:flex;gap:8px;align-items:baseline}
 .help .tc{display:none}
 @media (pointer:coarse){.help .kb{display:none}.help .tc{display:block}}
+.foot{margin:0;font-size:13px;opacity:.78}
+.foot a{color:var(--yel)}
 kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;border-bottom-width:3px;border-radius:6px;padding:1px 6px;white-space:nowrap}
 
 #result{background:linear-gradient(180deg,rgba(0,0,0,0) 55%,rgba(0,0,0,.45));place-items:end center;pointer-events:none}
@@ -135,6 +157,7 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
       <div class="tc">Right thumb: gas and brake. Left thumb: lean back and forward — hold it in the air to flip.</div>
       <div class="tc">Hit a saw, spikes or a mine and you lose bits. Lose your head and it is over.</div>
     </div>
+    <p class="foot">Photos from <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0) · Physics by planck.js · <a href="https://github.com/ppuggy760-arch/horror-mods-hfjkj" target="_blank" rel="noopener">Source on GitHub</a></p>
   </div>
 </section>
 
@@ -253,15 +276,15 @@ function pat(k, tile) {
 
 /* ---------------- level building ---------------- */
 function Terrain() {
-  const P = [[-16, 14], [-14, 0]]; let x = -14, y = 0;
+  const P = [[-16, 14], [-14, 0]], pits = []; let x = -14, y = 0;
   const T = {
-    P, last: null,
+    P, pits, last: null,
     get x() { return x; }, get y() { return y; },
     flat(l) { x += l; P.push([x, y]); return T; },
     slope(l, dy) { const n = Math.max(3, Math.ceil(l / 1.1)); for (let i = 1; i <= n; i++) { const f = i / n; P.push([x + l * f, y + dy * (1 - Math.cos(Math.PI * f)) / 2]); } x += l; y += dy; return T; },
     hills(l, amp, n) { const k = Math.ceil(l / 0.6); for (let i = 1; i <= k; i++) { const f = i / k; P.push([x + l * f, y + amp * (1 - Math.cos(TAU * n * f)) / 2]); } x += l; return T; },
     kicker(l, h) { const k = 9; for (let i = 1; i <= k; i++) { const f = i / k; P.push([x + l * f, y + h * Math.pow(f, 1.7)]); } x += l; P.push([x + 0.06, y]); x += 0.06; T.kickTop = y + h; return T; },
-    pit(w, d) { const x0 = x; P.push([x + 0.06, y - d]); P.push([x + w - 0.06, y - d]); P.push([x + w, y]); x += w; T.last = { x0, x1: x, y: y - d }; return T; },
+    pit(w, d) { const x0 = x; P.push([x + 0.06, y - d]); P.push([x + w - 0.06, y - d]); P.push([x + w, y]); x += w; T.last = { x0, x1: x, y: y - d }; pits.push({ x0, x1: x, top: y, bot: y - d }); return T; },
     table(up, h, top, down) { return T.slope(up, h).flat(top).slope(down, -h); },
     end() { x += 45; P.push([x, y]); P.push([x + 2, y + 14]); return T; }
   };
@@ -343,7 +366,7 @@ function buildLevel(idx) {
     crusher(o) { specs.push(Object.assign({ type: 'crusher' }, o)); }
   };
   G.finishX = L.build(t, h); t.end();
-  groundP = t.P;
+  groundP = t.P; G.pits = t.pits;
   const ground = world.createBody({ type: 'static' });
   ground.createFixture(pl.Chain(t.P.map(p => V(p[0], p[1])), false), { friction: 0.9 });
   ground.setUserData({ kind: 'ground' });
@@ -777,6 +800,11 @@ function drawTerrain(x0, x1, yb) {
   const th = G.th, P = groundP;
   let i0 = 0; while (i0 < P.length - 1 && P[i0 + 1][0] < x0) i0++; let i1 = i0; while (i1 < P.length - 1 && P[i1][0] < x1) i1++;
   const body = pat(th.body, th.bodyT), topP = pat(th.topTex, th.topT);
+  for (const q of G.pits) {   // the far wall of each pit, in shadow
+    if (q.x1 < x0 || q.x0 > x1) continue; const h = q.top - q.bot + 0.6;
+    ctx.fillStyle = body || th.dirt[1]; ctx.fillRect(q.x0, q.bot - 0.6, q.x1 - q.x0, h);
+    const g = ctx.createLinearGradient(0, q.top, 0, q.bot); g.addColorStop(0, 'rgba(0,0,0,.66)'); g.addColorStop(1, 'rgba(0,0,0,.9)'); ctx.fillStyle = g; ctx.fillRect(q.x0, q.bot - 0.6, q.x1 - q.x0, h);
+  }
   if (!body) return drawTerrainVec(x0, x1, yb, i0, i1);
   const area = (dy) => { ctx.beginPath(); ctx.moveTo(P[i0][0], yb); for (let i = i0; i <= i1; i++) ctx.lineTo(P[i][0], P[i][1] - dy); ctx.lineTo(P[i1][0], yb); ctx.closePath(); };
   // runs of walkable (not wall-steep) surface, for the top layer

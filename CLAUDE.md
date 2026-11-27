@@ -12,6 +12,8 @@ the run ends when the rider dies or comes off the scooter.
   All CC0 from Poly Haven, listed in `assets/CREDITS.md` (about 2.2 MB in total).
 - `tools/level-check.mjs` — headless test that drives the real game and checks every level can be finished.
 - `tools/make-assets.py` — rebuilds `assets/` from the Poly Haven originals (crop, resize, colour grade).
+- Website files: `manifest.webmanifest`, `.nojekyll`, `assets/icon*.{svg,png}`, `assets/apple-touch-icon.png`,
+  `assets/social.jpg` (see "Website" below).
 - The only network request is Google Fonts (Bungee + Rubik); the game works without it. The photos are local
   files and load as plain `<img>`s, so `file://` works. If they are missing, everything falls back to drawn art.
 
@@ -96,6 +98,19 @@ scooter is short, so it flips backwards easily without these.
   `dust` colour) comes off the rear wheel under gas.
 - Headless software rendering takes about 15 ms per frame at 844×390 @2×, mostly the background photo and grass;
   real GPUs are far faster. Keep full-screen layers few (no extra clip-and-stroke passes over the terrain).
+
+## Website (GitHub Pages)
+
+- Live at https://ppuggy760-arch.github.io/horror-mods-hfjkj/, served by GitHub Pages straight from the root of
+  `main` (no build, no workflow). `.nojekyll` makes Pages serve every file as is. Pushing to `main` redeploys.
+- `<head>` has the description, Open Graph/Twitter tags for link previews, icons and the web app manifest. The
+  `og:url` and `og:image` URLs are absolute: update them if the repository or account name changes.
+- `assets/icon.svg` is the source icon; the PNGs (32, 192, 512, 180 apple-touch, 512 maskable with a safe margin)
+  are rendered from it. `assets/social.jpg` (1200×630) is the link preview: a real frame of level 2 with the title.
+- `manifest.webmanifest` lets phones install the game (fullscreen, landscape). Opening `index.html` from `file://`
+  logs a harmless console error for the manifest.
+- Pits (`Terrain().pit`, kept in `G.pits`) get a dark far wall in `drawTerrain`, so they read as holes, not windows
+  onto the background photo.
 
 ## Gore and damage
 

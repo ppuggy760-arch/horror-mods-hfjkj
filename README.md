@@ -1,5 +1,7 @@
 # Scooter Mayhem
 
+**Play it here: https://ppuggy760-arch.github.io/horror-mods-hfjkj/**
+
 A ragdoll stunt game in the style of Happy Wheels, on an electric scooter. Ride through 6 levels of
 spike pits, saw blades, landmines, wrecking balls and crushers. The rider is a jointed 2D human —
 arms, legs and head can come off — and you win by reaching the finish flag with your head still attached.
@@ -12,7 +14,12 @@ It runs in any modern browser, on phones and computers. Nothing to install.
 
 ## Play
 
-Open `index.html` in a browser. To serve it locally instead: `npm run serve`, then go to http://localhost:8080.
+Go to https://ppuggy760-arch.github.io/horror-mods-hfjkj/ on a phone or computer. On a phone you can add it to
+your home screen (Share → Add to Home Screen on iPhone, ⋮ → Add to Home screen on Android) and it opens full
+screen like an app.
+
+To run it from a copy of this repository, open `index.html` in a browser, or run `npm run serve` and go to
+http://localhost:8080.
 
 | | Phone | Keyboard |
 |---|---|---|
@@ -46,6 +53,12 @@ npm install
 npx playwright install chromium
 npm run check
 ```
+
+## The website
+
+The site is this repository served by GitHub Pages (Settings → Pages → Deploy from a branch → `main`,
+`/ (root)`). Every push to `main` updates it within a minute or two. Nothing is built: GitHub serves
+`index.html`, `vendor/` and `assets/` as they are (`.nojekyll` turns off GitHub's Jekyll step).
 
 ## Credits
 

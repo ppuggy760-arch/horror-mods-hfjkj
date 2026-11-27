@@ -2,7 +2,7 @@
 
 **Play it here: https://ppuggy760-arch.github.io/horror-mods-hfjkj/**
 
-A ragdoll stunt game in the style of Happy Wheels, on an electric scooter. Ride through 6 levels of
+A ragdoll stunt game in the style of Happy Wheels, on an electric scooter. Ride through 7 levels of
 spike pits, saw blades, landmines, wrecking balls and crushers. The rider is a jointed 2D human —
 arms, legs and head can come off — and you win by reaching the finish flag with your head still attached.
 
@@ -31,6 +31,8 @@ http://localhost:8080.
 
 Hold a lean button in the air to flip. Blood and gore can be switched off on the menu.
 
+In the Level Maker: Delete removes the selected thing, Ctrl+Z (⌘Z) undoes, ← → look around, Esc deselects.
+
 ## Levels
 
 1. **First Ride** — hills, a spike pit and two mines, down a suburban street
@@ -39,6 +41,23 @@ Hold a lean button in the air to flip. Blood and gore can be switched off on the
 4. **Minefield** — mines everywhere, on mine-dump flats at sunset
 5. **Wrecking Yard** — swinging wrecking balls and crushers in a freight yard at dusk
 6. **The Gauntlet** — everything, ending in a 10 m jump, under a burning sky
+7. **Dead of Night** — harder than The Gauntlet: tighter timing, double mine hops, two crushers, two wrecking
+   balls and a 10 m drop over three saws, in a rocky desert under the Milky Way
+
+## Level Maker
+
+Pick **Level Maker** on the menu to build your own level.
+
+- **Add track** from the toolbar at the bottom: flat, uphill, downhill, bumps, ramp, gap or spike pit. New
+  pieces go after the piece you have selected, or at the end.
+- **Add hazards**: spikes, mines, saws (still or moving), crates, wrecking balls and crushers. They appear in the
+  middle of the screen; drag them where you want them.
+- **Tap** a piece or a hazard to change it with the sliders (length, height, size, speed, timing) or delete it.
+  Drag the finish flag to move the finish line.
+- **Drag** empty space to look around; pinch or scroll to zoom. **Undo** takes back the last change.
+- **Test** plays your level; **Back to editor** returns to it. **Save** keeps it in **My levels** on this device.
+- **Share** gives you a link with the whole level inside it. Anyone who opens it can play your level or open
+  it in their own Level Maker.
 
 ## Working on it
 

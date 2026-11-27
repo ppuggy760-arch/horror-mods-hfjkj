@@ -38,7 +38,8 @@ def grade_yard(im):             # sunset to dusk
 
 BACKGROUNDS = {  # theme: (Poly Haven HDRI, grade)
     'suburb': ('suburban_parking_area', None), 'desert': ('goegap', None), 'forest': ('misty_pines', None),
-    'waste': ('minedump_flats', None), 'yard': ('freight_station', grade_yard), 'hell': ('the_sky_is_on_fire', grade_hell)}
+    'waste': ('minedump_flats', None), 'yard': ('freight_station', grade_yard), 'hell': ('the_sky_is_on_fire', grade_hell),
+    'night': ('rogland_clear_night', None)}
 TEXTURES = {  # file: Poly Haven texture
     'soil': 'excavated_soil_wall', 'grass': 'forrest_ground_01', 'cliff': 'cliff_side', 'sand': 'gravelly_sand', 'mud': 'brown_mud_rocks_01',
     'leaves': 'forest_leaves_02', 'dryground': 'dry_ground_rocks', 'burned': 'burned_ground_01', 'concrete': 'damaged_concrete_floor',

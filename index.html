@@ -105,6 +105,52 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
 #toast{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);font-family:Bungee,Rubik,sans-serif;font-size:clamp(26px,6vw,48px);color:var(--yel);-webkit-text-stroke:1.5px #000;text-shadow:0 4px 0 #000;pointer-events:none;opacity:0;transition:opacity .25s;white-space:nowrap}
 #toast.show{opacity:1}
 
+/* level maker */
+.lv.mk{--th:var(--yel);background:repeating-linear-gradient(-45deg,rgba(255,210,31,.1) 0 10px,transparent 10px 20px),var(--panel)}
+#ed{position:fixed;inset:0;pointer-events:none}
+#edBar{position:fixed;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left))}
+#edBar>*,#edTools,#edPanel{pointer-events:auto}
+.eb{min-height:40px;padding:6px 12px;border-radius:12px;background:var(--panel);border:2px solid #000;box-shadow:0 3px 0 #000;font-weight:800;font-size:14px;white-space:nowrap;color:var(--ink)}
+.eb.pri,.eb[aria-pressed=true]{background:var(--yel);color:#111}
+.eb:disabled{opacity:.45}
+.eb:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 #000}
+#edName{width:clamp(110px,22vw,210px);font:700 14px Rubik,sans-serif;background:#0e0f12;user-select:text;-webkit-user-select:text}
+#edTheme{font:800 14px Rubik,sans-serif;max-width:150px}
+#edHint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);text-align:center;font-size:13px;font-weight:700;background:rgba(10,11,14,.7);border-radius:999px;padding:5px 12px;pointer-events:none}
+#edTools{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;overflow-x:auto;padding:14px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:linear-gradient(rgba(10,11,14,0),rgba(10,11,14,.85) 40%);scrollbar-width:thin;touch-action:pan-x}
+.tl{flex:none;font-family:Bungee,Rubik,sans-serif;font-size:11px;color:var(--yel);padding:0 2px 0 6px}
+.tb{flex:none;min-height:44px;padding:6px 12px;border-radius:12px;background:var(--panel);border:2px solid #000;box-shadow:0 3px 0 #000;font-weight:700;font-size:13px}
+.tb:active{transform:translateY(2px);box-shadow:0 1px 0 #000}
+#edPanel{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));width:min(300px,calc(100% - 24px));max-height:calc(100% - 150px);overflow-y:auto;background:var(--panel);border:2px solid #000;border-radius:14px;box-shadow:0 4px 0 #000;padding:10px 12px 12px;display:grid;gap:8px;touch-action:pan-y}
+#edPanel .ph{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#edPanel h3{margin:0;font:400 15px Bungee,Rubik,sans-serif;color:var(--yel)}
+#edPanel .x{min-height:34px;width:34px;padding:0;font-size:20px;line-height:1}
+.prop{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 8px;font-size:13px;font-weight:700}
+.prop output{font-variant-numeric:tabular-nums;color:var(--yel)}
+.prop input{grid-column:1/-1;width:100%;height:28px;accent-color:var(--yel);margin:0}
+.prow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.eb.del{margin-left:auto;background:#3a1418}
+.pnote{font-size:13px;opacity:.8;margin:0}
+#dlg{background:rgba(8,9,12,.62)}
+.dlg{width:min(540px,100%);background:var(--panel);border:3px solid #000;border-radius:18px;box-shadow:0 6px 0 #000;padding:16px 18px;display:grid;gap:12px}
+.dlg h2{margin:0;font:400 clamp(22px,4vw,28px)/1.1 Bungee,Rubik,sans-serif;color:var(--yel);text-wrap:balance}
+.dlg p{margin:0}
+#dlgB{display:grid;gap:10px;min-width:0}
+.dbtns{display:flex;flex-wrap:wrap;gap:8px}
+.mine{display:grid;gap:8px}
+.myl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 10px;background:#1d2027;border:2px solid #000;border-radius:12px}
+.mi{display:grid;min-width:0}
+.mi .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi .ms{font-size:12px;opacity:.7}
+.ma{display:flex;gap:6px;flex-wrap:wrap}
+.ma .btn{min-height:38px;padding:6px 12px;font-size:13px}
+.imp{display:flex;gap:8px}
+.txt{flex:1;min-width:0;width:100%;min-height:42px;padding:6px 10px;border-radius:10px;border:2px solid #000;background:#0e0f12;color:var(--ink);font:500 14px Rubik,sans-serif;user-select:text;-webkit-user-select:text}
+@media (max-width:480px){.myl{grid-template-columns:minmax(0,1fr)}#edBar{gap:6px}.eb{padding:6px 9px;font-size:13px}#edTheme{max-width:118px}#edName{width:104px}}
+@media (max-height:460px){#edPanel{top:calc(64px + env(safe-area-inset-top));bottom:auto;max-height:calc(100% - 140px)}#edHint{display:none}}
+@media (min-width:641px){.levels{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:1200px){#edTools{flex-wrap:wrap;justify-content:center}#edPanel{bottom:calc(130px + env(safe-area-inset-bottom))}#edHint{bottom:calc(130px + env(safe-area-inset-bottom))}}
+
 @media (max-width:640px){
   .levels{grid-template-columns:repeat(2,minmax(0,1fr))}
   .help{grid-template-columns:minmax(0,1fr)}
@@ -174,6 +220,33 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
   </div>
 </section>
 
+<div id="ed" hidden>
+  <div id="edBar">
+    <button class="eb" id="edMenu" type="button">Menu</button>
+    <input class="eb" id="edName" maxlength="32" autocomplete="off" spellcheck="false" aria-label="Level name">
+    <select class="eb" id="edTheme" aria-label="Scenery"></select>
+    <button class="eb" id="edUndo" type="button">Undo</button>
+    <button class="eb" id="edSave" type="button">Save</button>
+    <button class="eb" id="edMine" type="button">My levels</button>
+    <button class="eb" id="edShare" type="button">Share</button>
+    <button class="eb pri" id="edTest" type="button">&#9654; Test</button>
+  </div>
+  <div id="edHint">Drag to look around. Tap the track or a hazard to change it. Pinch or scroll to zoom.</div>
+  <div id="edPanel" hidden></div>
+  <div id="edTools" role="toolbar" aria-label="Add to your level">
+    <span class="tl">Track</span>
+    <button class="tb" data-add="p:flat" type="button">Flat</button><button class="tb" data-add="p:up" type="button">Uphill</button><button class="tb" data-add="p:down" type="button">Downhill</button><button class="tb" data-add="p:hills" type="button">Bumps</button><button class="tb" data-add="p:ramp" type="button">Ramp</button><button class="tb" data-add="p:gap" type="button">Gap</button><button class="tb" data-add="p:spikepit" type="button">Spike pit</button>
+    <span class="tl">Hazards</span>
+    <button class="tb" data-add="h:spikes" type="button">Spikes</button><button class="tb" data-add="h:mine" type="button">Mine</button><button class="tb" data-add="h:saw" type="button">Saw</button><button class="tb" data-add="h:msaw" type="button">Moving saw</button><button class="tb" data-add="h:crate" type="button">Crate</button><button class="tb" data-add="h:ball" type="button">Wrecking ball</button><button class="tb" data-add="h:crusher" type="button">Crusher</button>
+    <span class="tl">Goal</span>
+    <button class="tb" data-add="f" type="button">Finish line</button>
+  </div>
+</div>
+
+<section id="dlg" class="screen" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT"><h2 id="dlgT"></h2><div id="dlgB"></div><div class="dbtns" id="dlgA"></div></div>
+</section>
+
 <div id="rotate" hidden>Turn your phone sideways for a wider view <button aria-label="Dismiss">×</button></div>
 <div id="toast"></div>
 
@@ -190,7 +263,7 @@ const TAU = Math.PI * 2;
 /* ---------------- storage ---------------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('scootmayhem.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('scootmayhem.' + k, JSON.stringify(v)); } catch (e) {} }
+  set(k, v) { try { localStorage.setItem('scootmayhem.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
 const S = { gore: store.get('gore', true), sound: store.get('sound', true), best: store.get('best', {}) };
 
@@ -253,7 +326,10 @@ const THEMES = {
     body: 'concrete', bodyT: 3, topTex: 'asphalt', topT: 2.2, band: 0.2, dust: '120,118,125' },
   hell:    { sky: ['#1e0306', '#b0230f'], sun: '#ffb070', far: '#4c0d0d', mid: '#260505', top: '#7a5146', topDark: '#4a2e27', dirt: ['#52261c', '#140605'], deco: 'spires', lava: true,
     photo: { zen: '#8c3018', top: '#a64024', bot: '#280b0a', off: 0.28 }, haze: 'rgba(110,15,0,.05)', gtint: 'rgba(90,14,0,.24)', beam: 0.12,
-    body: 'darkrock', bodyT: 3, topTex: 'burned', topT: 1.6, band: 0.2, dust: '95,45,32' }
+    body: 'darkrock', bodyT: 3, topTex: 'burned', topT: 1.6, band: 0.2, dust: '95,45,32' },
+  night:   { sky: ['#05070f', '#1c2340'], sun: '#e8ecff', far: '#151a2c', mid: '#0b0e18', top: '#6b6052', topDark: '#3a342e', dirt: ['#3a3128', '#120f0c'], deco: 'spires', night: true,
+    photo: { zen: '#24272f', top: '#4f5157', bot: '#32271c', off: 0.12 }, haze: 'rgba(25,35,75,.07)', gtint: 'rgba(16,22,52,.45)', beam: 0.24,
+    body: 'cliff', bodyT: 4.5, topTex: 'sand', topT: 1.6, band: 0.2, dust: '110,108,112' }
 };
 
 /* ---------------- photos ---------------- */
@@ -330,6 +406,24 @@ const LEVELS = [
       t.flat(20); h.ball({ x: t.x - 6, h: 7.2, len: 5.3, r: 0.75, amp: 1.0, phase: 0.7 });
       t.slope(8, 1.5).flat(16); h.crusher({ x: t.x - 5, w: 2.2, hh: 1.4, period: 3 });
       t.slope(18, -5).flat(4).kicker(4.2, 1.6).pit(10, 6); h.spikes(t.last); h.saw({ x: t.last.x0 + 3.3, abs: t.last.y + 0.7, r: 0.9 }); h.saw({ x: t.last.x0 + 6.8, abs: t.last.y + 0.7, r: 0.9 });
+      t.flat(12); const fin = t.x; t.flat(6); return fin; } },
+  { name: 'Dead of Night', blurb: 'Harder than The Gauntlet. In the dark.', theme: 'night', build(t, h) {
+      // a spike pit with a saw in it, then a moving saw on the landing straight
+      t.flat(22).slope(12, -3).flat(3).kicker(3.2, 1.0).pit(5.5, 4); h.spikes(t.last); h.saw({ x: (t.last.x0 + t.last.x1) / 2, abs: t.last.y + 0.6, r: 0.8 });
+      t.flat(10); h.saw({ x: t.x - 4, y: 2.3, r: 0.6, ay: 1.6, period: 2.2 });
+      // two mine hops back to back
+      t.flat(12).kicker(2.4, 0.65); let k = t.x; t.flat(14); h.mine(k + 1.0); h.mine(k + 2.0); h.mine(k + 3.0);
+      t.kicker(2.4, 0.65); k = t.x; t.flat(10); h.mine(k + 1.0); h.mine(k + 2.0); h.mine(k + 3.0);
+      // faster crushers, closer together
+      t.slope(8, 1.5).flat(20); h.crusher({ x: t.x - 14, w: 2.2, hh: 1.4, period: 2.5 }); h.crusher({ x: t.x - 5, w: 2.2, hh: 1.4, period: 2.5, phase: 0.45 });
+      // two wrecking balls in a row
+      t.flat(28); h.ball({ x: t.x - 21, h: 7.2, len: 5.3, r: 0.8, amp: 1.05, phase: 0.4 }); h.ball({ x: t.x - 10, h: 7.2, len: 5.3, r: 0.8, amp: 1.05, phase: 2.0 });
+      // two spike pits in quick succession
+      t.flat(12).slope(10, -2).flat(3).kicker(3, 0.95).pit(5, 4); h.spikes(t.last);
+      t.flat(6).slope(8, -1.2).flat(2).kicker(3.2, 1.0).pit(5, 4); h.spikes(t.last);
+      // the drop: a 10 m pit of spikes and three saws
+      t.flat(10).slope(18, -5).flat(4).kicker(4.2, 1.6).pit(10, 6); h.spikes(t.last);
+      for (const d of [2.6, 5, 7.4]) h.saw({ x: t.last.x0 + d, abs: t.last.y + 0.7, r: 0.9 });
       t.flat(12); const fin = t.x; t.flat(6); return fin; } }
 ];
 
@@ -348,8 +442,8 @@ function groundY(x) {
 function groundAngle(x) { return Math.atan2(groundY(x + 0.15) - groundY(x - 0.15), 0.3); }
 
 function buildLevel(idx) {
-  const L = LEVELS[idx];
-  needBg(L.theme); needBg(LEVELS[idx + 1] && LEVELS[idx + 1].theme);
+  const L = idx < 0 ? CUSTOM : LEVELS[idx];
+  needBg(L.theme); if (idx >= 0) needBg(LEVELS[idx + 1] && LEVELS[idx + 1].theme);
   world = new pl.World({ gravity: V(0, -9.8) });
   G = { idx, L, th: THEMES[L.theme], simT: 0, t: 0, haz: [], specs: [], parts: {}, partList: [], joints: [], att: [],
     blood: [], splats: [], fx: [], bleeders: [], hits: new Map(), queue: [], dead: false, bailed: false, won: false, over: false,
@@ -1380,7 +1474,6 @@ function render() {
   const sh = G.shake * cam.z * 0.5, shx = rnd(-sh, sh), shy = rnd(-sh, sh);
   worldXf(shx, shy);
   const x0 = cam.x - W / 2 / cam.z - 1, x1 = cam.x + W / 2 / cam.z + 1, yb = cam.y - H / cam.z * 0.5 - 2;
-  if (G.L.theme === 'yard' || G.L.theme === 'hell') { /* start sign */ }
   drawFinish(false);
   drawTerrain(x0, x1, yb);
   drawSplats(x0, x1);
@@ -1392,6 +1485,7 @@ function render() {
   drawRider();
   drawParticles();
   drawFinish(true);
+  if (state === 'edit') drawEditor();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, G.dead ? 'rgba(90,0,0,.45)' : 'rgba(0,0,0,.35)');
   ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
@@ -1404,8 +1498,10 @@ const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' 
 const CAUSES = { saw: 'Sliced up by a saw blade.', spike: 'Impaled on the spikes.', mine: 'Stepped on a landmine. Sort of.', ball: 'Flattened by a wrecking ball.', crusher: 'Crushed flat.',
   head: 'Landed head first. Helmets exist, you know.', body: 'Broke everything on impact.', decap: 'Lost his head. Completely.', halved: 'Snapped clean in half.', fall: 'Fell into the abyss.', bail: 'Thrown off the scooter.', crash: 'Crashed and stayed down.', stuck: 'Stuck. Gave up and fell over.', spikebike: 'Rode straight onto the spikes.', impact: 'Hit the ground way too hard.' };
 function renderLevels() {
+  const n = myLevels().length;
   $('#levels').innerHTML = LEVELS.map((L, i) => { const b = S.best[i]; const th = THEMES[L.theme];
-    return `<button class="lv" data-i="${i}" style="--th:${th.top}"><span class="n">Level ${i + 1}</span><span class="t">${L.name}</span><span class="d">${L.blurb}</span><span class="bst${b ? '' : ' no'}">${b ? 'Best ' + fmt(b) : 'Not finished yet'}</span></button>`; }).join('');
+    return `<button class="lv" data-i="${i}" style="--th:${th.top}"><span class="n">Level ${i + 1}</span><span class="t">${L.name}</span><span class="d">${L.blurb}</span><span class="bst${b ? '' : ' no'}">${b ? 'Best ' + fmt(b) : 'Not finished yet'}</span></button>`; }).join('') +
+    `<button class="lv mk" data-make="1"><span class="n">Level Maker</span><span class="t">Build your own</span><span class="d">Make a level, test it, share the link.</span><span class="bst${n ? '' : ' no'}">${n ? n + ' saved' : 'Nothing saved yet'}</span></button>`;
 }
 function setToggles() {
   $('#tGore').setAttribute('aria-pressed', S.gore); $('#tGore').textContent = 'Blood & gore: ' + (S.gore ? 'On' : 'Off');
@@ -1417,8 +1513,8 @@ function startLevel(i) {
   audioInit(); buildLevel(i); camFollow(0, true);
   state = 'play'; G.started = true;
   $('#menu').hidden = true; $('#result').hidden = true; $('#hud').hidden = false;
-  $('#pads').hidden = !isTouch(); $('#keys').hidden = isTouch() || i > 0;
-  $('#hudLvl').innerHTML = `<b>${i + 1}</b>${LEVELS[i].name}`;
+  $('#pads').hidden = !isTouch(); $('#keys').hidden = isTouch() || i !== 0; $('#ed').hidden = true;
+  $('#hudLvl').replaceChildren(el('b', '', i < 0 ? '★' : String(i + 1)), i < 0 ? CUSTOM.name : LEVELS[i].name);
   for (const k in IN) IN[k] = 0; document.querySelectorAll('.pad').forEach(b => b.classList.remove('on'));
   resize(); toast('Go!');
 }
@@ -1428,33 +1524,48 @@ function showMenu() {
   renderLevels(); setToggles();
 }
 function showResult() {
-  G.over = true; const won = G.won; const i = G.idx;
-  let best = S.best[i], nb = false;
-  if (won && (!best || G.t < best)) { best = S.best[i] = G.t; store.set('best', S.best); nb = true; }
+  G.over = true; const won = G.won; const i = G.idx, custom = i < 0;
+  let best = custom ? 0 : S.best[i], nb = false;
+  if (!custom && won && (!best || G.t < best)) { best = S.best[i] = G.t; store.set('best', S.best); nb = true; }
   $('#rCard').classList.toggle('win', won);
   $('#rTitle').textContent = won ? (nb ? 'New best!' : 'Finished!') : 'Wiped out';
   $('#rSub').textContent = won ? (G.limbs ? `Made it with ${G.limbs} body part${G.limbs > 1 ? 's' : ''} missing.` : 'In one piece. Impressive.') : (CAUSES[G.cause] || CAUSES.impact);
   $('#rStats').innerHTML = `<div><b>${fmt(G.t)}</b>Time</div><div><b>${G.limbs}</b>Parts lost</div><div><b>${best ? fmt(best) : '—'}</b>Best</div>`;
-  const hasNext = i < LEVELS.length - 1;
-  $('#rNext').hidden = !(won && hasNext); $('#rNext').textContent = 'Next level';
-  $('#rRetry').classList.toggle('pri', !won || !hasNext);
+  const hasNext = !custom && i < LEVELS.length - 1;
+  $('#rNext').hidden = custom ? false : !(won && hasNext); $('#rNext').textContent = custom ? (ED.testing ? 'Back to editor' : 'Edit level') : 'Next level';
+  $('#rNext').classList.toggle('pri', custom ? won : true); $('#rRetry').classList.toggle('pri', custom ? !won : (!won || !hasNext));
+  $('#rLevels').hidden = custom && ED.testing;
   $('#result').hidden = false; $('#keys').hidden = true; $('#pads').hidden = true;
 }
-$('#levels').addEventListener('click', e => { const b = e.target.closest('.lv'); if (!b) return; menuSel = +b.dataset.i; startLevel(menuSel); });
+$('#levels').addEventListener('click', e => { const b = e.target.closest('.lv'); if (!b) return;
+  if (b.dataset.make) { myLevels().length ? showMine() : openEditor(newLevel(), null); return; }
+  menuSel = +b.dataset.i; startLevel(menuSel); });
 $('#tGore').addEventListener('click', () => { S.gore = !S.gore; store.set('gore', S.gore); setToggles(); });
 $('#tSound').addEventListener('click', () => { S.sound = !S.sound; store.set('sound', S.sound); audioInit(); if (master) master.gain.value = S.sound ? 0.55 : 0; setToggles(); });
 $('#bRestart').addEventListener('click', () => startLevel(G.idx));
-$('#bMenu').addEventListener('click', () => { menuSel = G.idx; showMenu(); });
+function leavePlay() { if (G.idx < 0 && ED.testing) edBack(); else { menuSel = Math.max(0, G.idx); showMenu(); } }
+$('#bMenu').addEventListener('click', leavePlay);
 $('#rRetry').addEventListener('click', () => startLevel(G.idx));
-$('#rNext').addEventListener('click', () => { menuSel = Math.min(LEVELS.length - 1, G.idx + 1); startLevel(menuSel); });
-$('#rLevels').addEventListener('click', () => { menuSel = G.idx; showMenu(); });
+$('#rNext').addEventListener('click', () => {
+  if (G.idx < 0) { if (ED.testing) edBack(); else openEditor(ED.shared, ED.shared && ED.shared.id || null); return; }
+  menuSel = Math.min(LEVELS.length - 1, G.idx + 1); startLevel(menuSel); });
+$('#rLevels').addEventListener('click', () => { menuSel = Math.max(0, G.idx); showMenu(); });
 $('#rotate button').addEventListener('click', () => { rotateDismissed = true; $('#rotate').hidden = true; });
 const KEYS = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', ArrowLeft: 'back', KeyA: 'back', ArrowRight: 'fwd', KeyD: 'fwd' };
 addEventListener('keydown', e => {
+  if (!$('#dlg').hidden) { if (e.code === 'Escape') closeDialog(); return; }
+  if (state === 'edit') {
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName)) return;
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { edUndo(); e.preventDefault(); }
+    else if (e.code === 'Delete' || e.code === 'Backspace') { edDelete(); e.preventDefault(); }
+    else if (e.code === 'Escape') { ED.sel = null; edPanel(); }
+    else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { cam.x += (e.code === 'ArrowLeft' ? -3 : 3) / zoomMul; e.preventDefault(); }
+    return;
+  }
   if (KEYS[e.code]) { IN[KEYS[e.code]] = 1; if (state === 'play') e.preventDefault(); }
   else if (e.code === 'KeyR' && state === 'play') startLevel(G.idx);
-  else if (e.code === 'Escape' && state === 'play') { menuSel = G.idx; showMenu(); }
-  else if ((e.code === 'Enter' || e.code === 'Space') && state === 'play' && G.over) { (G.won && G.idx < LEVELS.length - 1) ? $('#rNext').click() : startLevel(G.idx); e.preventDefault(); }
+  else if (e.code === 'Escape' && state === 'play') leavePlay();
+  else if ((e.code === 'Enter' || e.code === 'Space') && state === 'play' && G.over) { (G.idx >= 0 && G.won && G.idx < LEVELS.length - 1) ? $('#rNext').click() : startLevel(G.idx); e.preventDefault(); }
 });
 addEventListener('keyup', e => { if (KEYS[e.code]) IN[KEYS[e.code]] = 0; });
 addEventListener('blur', () => { for (const k in IN) IN[k] = 0; });
@@ -1467,6 +1578,359 @@ document.querySelectorAll('.pad').forEach(b => {
 });
 addEventListener('touchstart', () => { if (state === 'play') $('#pads').hidden = false; }, { passive: true });
 addEventListener('resize', resize);
+
+/* ---------------- level maker ---------------- */
+// A custom level is plain data: { v, name, theme, track: [{ k, l, h, n, s }], haz: [{ k, x, ... }], fin }.
+// customDef() turns it into a LEVELS-style entry and buildLevel(-1) builds CUSTOM. The track starts after a
+// fixed 16 m run-up (x = -14 to 2). Saved levels live in localStorage ('mine'); a share link carries one as
+// base64url JSON after #lvl=. Everything read from storage or a link goes through cleanLevel() first.
+const THEME_NAMES = { suburb: 'Suburb', desert: 'Desert', forest: 'Misty forest', waste: 'Wasteland', yard: 'Freight yard', hell: 'Inferno', night: 'Night' };
+const PIECES = {   // props: [key, label, min, max, step, unit]
+  flat:  { label: 'Flat', def: { l: 10 }, props: [['l', 'Length', 1, 60, 0.5, ' m']] },
+  up:    { label: 'Uphill', def: { l: 10, h: 2 }, props: [['l', 'Length', 2, 40, 0.5, ' m'], ['h', 'Height', 0.2, 8, 0.1, ' m']] },
+  down:  { label: 'Downhill', def: { l: 10, h: 2 }, props: [['l', 'Length', 2, 40, 0.5, ' m'], ['h', 'Drop', 0.2, 8, 0.1, ' m']] },
+  hills: { label: 'Bumps', def: { l: 16, h: 0.5, n: 2 }, props: [['l', 'Length', 4, 60, 0.5, ' m'], ['h', 'Height', 0.1, 1.5, 0.05, ' m'], ['n', 'Bumps', 1, 8, 1, '']] },
+  ramp:  { label: 'Ramp', def: { l: 3, h: 0.9 }, props: [['l', 'Length', 1.5, 6, 0.1, ' m'], ['h', 'Height', 0.3, 2.5, 0.05, ' m']] },
+  gap:   { label: 'Gap', def: { l: 5, h: 4, s: 0 }, props: [['l', 'Width', 1, 12, 0.1, ' m'], ['h', 'Depth', 1, 8, 0.5, ' m']], spikes: true }
+};
+const HAZ = {
+  spikes:  { label: 'Spikes', def: { w: 2 }, props: [['w', 'Width', 0.6, 8, 0.1, ' m']] },
+  mine:    { label: 'Mine', def: {}, props: [] },
+  saw:     { label: 'Saw', def: { y: 1.2, r: 0.6, a: 0, p: 3, o: 0 }, props: [['y', 'Height', 0.2, 6, 0.1, ' m'], ['r', 'Size', 0.3, 1.2, 0.05, ' m'], ['a', 'Moves up and down', 0, 3, 0.1, ' m'], ['p', 'Cycle time', 1, 6, 0.1, ' s'], ['o', 'Timing', 0, 1, 0.05, '']] },
+  crate:   { label: 'Crate', def: { n: 0 }, props: [['n', 'Stacked on', 0, 3, 1, ' crates']] },
+  ball:    { label: 'Wrecking ball', def: { a: 1, o: 0 }, props: [['a', 'Swing', 0.4, 1.3, 0.05, ''], ['o', 'Timing', 0, 6.2, 0.1, '']] },
+  crusher: { label: 'Crusher', def: { p: 3.2, o: 0 }, props: [['p', 'Cycle time', 1.5, 6, 0.1, ' s'], ['o', 'Timing', 0, 1, 0.05, '']] }
+};
+let CUSTOM = null;
+const ED = { lvl: null, def: null, sel: null, hist: [], histKey: '', dirty: false, changed: false, id: null, testing: false, shared: null, cam: null, focus: null, ptrs: new Map(), drag: null };
+const num = (v, a, b, d) => { v = Number(v); return v === v && Number.isFinite(v) ? clamp(v, a, b) : d; };
+const r2 = v => Math.round(v * 100) / 100;
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const btn = (label, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.type = 'button'; b.addEventListener('click', fn); return b; };
+const pieceLen = p => p.l + (p.k === 'ramp' ? 0.06 : 0);
+function pieceStart(i) { let x = 2; for (let j = 0; j < i; j++) x += pieceLen(ED.lvl.track[j]); return x; }
+function trackEnd() { return pieceStart(ED.lvl.track.length); }
+function shiftAfter(x, d) { for (const z of ED.lvl.haz) if (z.x >= x - 1e-6) z.x = r2(z.x + d); if (ED.lvl.fin != null && ED.lvl.fin >= x - 1e-6) ED.lvl.fin = r2(ED.lvl.fin + d); }
+
+function cleanLevel(o) {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.track)) return null;
+  const lv = { v: 1, name: String(o.name || 'Shared level').slice(0, 32), theme: typeof o.theme === 'string' && Object.prototype.hasOwnProperty.call(THEMES, o.theme) ? o.theme : 'suburb', track: [], haz: [], fin: null };
+  let len = 0;
+  for (const p of o.track.slice(0, 80)) {
+    const P = p && PIECES[p.k]; if (!P || !Object.prototype.hasOwnProperty.call(PIECES, p.k)) continue;
+    const q = { k: p.k }; for (const [key, , a, b] of P.props) q[key] = num(p[key], a, b, P.def[key]);
+    if (P.spikes) q.s = p.s ? 1 : 0;
+    len += q.l; if (len > 1500) break; lv.track.push(q);
+  }
+  for (const z of (Array.isArray(o.haz) ? o.haz : []).slice(0, 100)) {
+    const Z = z && HAZ[z.k]; if (!Z || !Object.prototype.hasOwnProperty.call(HAZ, z.k)) continue;
+    const q = { k: z.k, x: num(z.x, -10, 1600, 10) }; for (const [key, , a, b] of Z.props) q[key] = num(z[key], a, b, Z.def[key]);
+    lv.haz.push(q);
+  }
+  if (o.fin != null) lv.fin = num(o.fin, 4, 1600, null);
+  return lv;
+}
+function customDef(lv) {
+  const def = { name: lv.name, blurb: 'Custom level', theme: lv.theme, custom: true, ranges: [], end: 2, hazBase: 0,
+    build(t, h) {
+      def.ranges = []; def.hazBase = 0;
+      t.flat(16);
+      for (const p of lv.track) {
+        const x0 = t.x;
+        if (p.k === 'flat') t.flat(p.l);
+        else if (p.k === 'up' || p.k === 'down') t.slope(p.l, (p.k === 'up' ? 1 : -1) * Math.min(p.h, p.l * 0.8));
+        else if (p.k === 'hills') t.hills(p.l, p.h, p.n);
+        else if (p.k === 'ramp') t.kicker(p.l, p.h);
+        else if (p.k === 'gap') { t.pit(p.l, p.h); if (p.s) { h.spikes(t.last); def.hazBase++; } }
+        def.ranges.push([x0, t.x]);
+      }
+      def.end = t.x; t.flat(8);
+      for (const z of lv.haz) {
+        if (z.k === 'mine') h.mine(z.x);
+        else if (z.k === 'spikes') h.spikes({ x0: z.x - z.w / 2, x1: z.x + z.w / 2 });
+        else if (z.k === 'saw') h.saw({ x: z.x, y: z.y, r: z.r, ay: z.a, period: z.p, phase: z.o });
+        else if (z.k === 'crate') h.crate(z.x, 0.42 + z.n * 0.82);
+        else if (z.k === 'ball') h.ball({ x: z.x, h: 7.2, len: 5.3, r: 0.75, amp: z.a, phase: z.o });
+        else if (z.k === 'crusher') h.crusher({ x: z.x, w: 2.2, hh: 1.4, period: z.p, phase: z.o });
+      }
+      return lv.fin != null ? clamp(lv.fin, 4, def.end + 6) : def.end;
+    } };
+  return def;
+}
+function newLevel() {
+  return { v: 1, name: 'My level', theme: 'suburb', fin: null,
+    track: [{ k: 'flat', l: 10 }, { k: 'ramp', l: 3, h: 0.9 }, { k: 'gap', l: 5, h: 4, s: 1 }, { k: 'flat', l: 12 }, { k: 'down', l: 8, h: 1.5 }, { k: 'flat', l: 16 }],
+    haz: [{ k: 'saw', x: 46, y: 2.3, r: 0.55, a: 1.5, p: 3, o: 0 }] };
+}
+function lvlCode(lv) {
+  const rnd2 = a => a.map(p => { const q = {}; for (const k in p) q[k] = typeof p[k] === 'number' ? r2(p[k]) : p[k]; return q; });
+  const json = JSON.stringify({ v: 1, name: lv.name, theme: lv.theme, track: rnd2(lv.track), haz: rnd2(lv.haz), fin: lv.fin == null ? null : r2(lv.fin) });
+  let s = ''; for (const b of new TextEncoder().encode(json)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function lvlFromCode(c) {
+  try {
+    c = String(c).trim().replace(/^.*#lvl=/, '');
+    if (!/^[\w-]{8,20000}$/.test(c)) return null;
+    const s = atob(c.replace(/-/g, '+').replace(/_/g, '/'));
+    return cleanLevel(JSON.parse(new TextDecoder().decode(Uint8Array.from(s, ch => ch.charCodeAt(0)))));
+  } catch (e) { return null; }
+}
+function myLevels() { const a = store.get('mine', []); return (Array.isArray(a) ? a : []).map(o => { const lv = cleanLevel(o); if (lv) { lv.id = String(o.id || '').slice(0, 20); lv.at = +o.at || 0; } return lv; }).filter(Boolean); }
+
+/* dialogs (in-page, since the game may run where alert/confirm are blocked) */
+function dialog(title, body, actions) {
+  $('#dlgT').textContent = title;
+  const B = $('#dlgB'); B.replaceChildren(); if (typeof body === 'string') B.append(el('p', '', body)); else if (body) B.append(body);
+  $('#dlgA').replaceChildren(...actions.map(a => btn(a.label, () => { if (!a.keep) closeDialog(); if (a.fn) a.fn(); }, a.pri ? 'pri' : '')));
+  $('#dlg').hidden = false;
+  const f = $('#dlgA .pri') || $('#dlgA button'); if (f) f.focus();
+}
+function closeDialog() { $('#dlg').hidden = true; }
+function guardLeave(next) {   // ask before throwing away unsaved editor changes
+  if (state === 'edit' && ED.changed) dialog('Unsaved changes', 'Save this level before you go?', [
+    { label: 'Save', pri: true, fn: () => { if (edSave()) next(); } }, { label: "Don't save", fn: next }, { label: 'Cancel' }]);
+  else next();
+}
+
+/* opening, testing and leaving the editor */
+function openEditor(lv, id) {
+  closeDialog();
+  ED.lvl = cleanLevel(lv) || newLevel(); ED.id = id || null; ED.sel = null; ED.hist = []; ED.histKey = ''; ED.changed = false; ED.testing = false;
+  state = 'edit'; zoomMul = 0.7; resize(); edRebuild(false); cam.x = 14; cam.y = 1.6;
+  for (const s of ['#menu', '#result', '#hud', '#pads', '#keys', '#rotate']) $(s).hidden = true;
+  $('#ed').hidden = false; edPanel(); edSyncBar();
+}
+function edRebuild(keep) {
+  const cx = cam.x, cy = cam.y; ED.def = customDef(ED.lvl); CUSTOM = ED.def; buildLevel(-1);
+  if (keep) { cam.x = cx; cam.y = cy; }
+  if (ED.focus != null) { cam.x = ED.focus; cam.y = groundY(ED.focus) + 1.4; ED.focus = null; }
+  ED.dirty = false;
+}
+function edChange(key) {   // call before changing ED.lvl: keeps an undo snapshot (one per drag or slider gesture)
+  if (!key || key !== ED.histKey) { ED.hist.push(JSON.stringify(ED.lvl)); if (ED.hist.length > 80) ED.hist.shift(); }
+  ED.histKey = key || ''; ED.changed = true; ED.dirty = true; $('#edUndo').disabled = false;
+}
+function edUndo() { if (!ED.hist.length) return; ED.lvl = JSON.parse(ED.hist.pop()); ED.sel = null; ED.histKey = ''; ED.changed = true; ED.dirty = true; edPanel(); edSyncBar(); }
+function edSave() {
+  const list = myLevels(), rec = Object.assign({}, ED.lvl, { id: ED.id || Date.now().toString(36), at: Date.now() });
+  const i = list.findIndex(o => o.id === rec.id); if (i >= 0) list[i] = rec; else list.unshift(rec);
+  if (!store.set('mine', list.slice(0, 60))) { toast('Could not save here'); return false; }
+  ED.id = rec.id; ED.changed = false; toast('Saved'); return true;
+}
+function edTest() {
+  if (!ED.lvl.track.length) { toast('Add some track first'); return; }
+  ED.cam = { x: cam.x, y: cam.y, z: zoomMul }; playCustom(ED.lvl, true);
+}
+function playCustom(lv, testing) {
+  closeDialog(); ED.testing = !!testing; ED.shared = testing ? null : lv;
+  $('#ed').hidden = true; zoomMul = 1; CUSTOM = customDef(lv); startLevel(-1);
+}
+function edBack() {
+  state = 'edit'; ED.testing = false;
+  for (const s of ['#menu', '#result', '#hud', '#pads', '#keys', '#rotate']) $(s).hidden = true;
+  zoomMul = ED.cam ? ED.cam.z : 0.7; resize(); edRebuild(false); if (ED.cam) { cam.x = ED.cam.x; cam.y = ED.cam.y; }
+  $('#ed').hidden = false; edPanel(); edSyncBar();
+}
+function edExit() { $('#ed').hidden = true; ED.lvl = null; ED.sel = null; zoomMul = 1; resize(); showMenu(); }
+function edSyncBar() {
+  $('#edName').value = ED.lvl.name; $('#edTheme').value = ED.lvl.theme; $('#edUndo').disabled = !ED.hist.length;
+}
+
+/* adding, changing and removing things */
+function edAddPiece(k, extra) {
+  edChange(); const p = Object.assign({ k }, PIECES[k].def, extra);
+  const i = ED.sel && ED.sel.t === 'p' ? ED.sel.i + 1 : ED.lvl.track.length, x = pieceStart(i);
+  shiftAfter(x, pieceLen(p)); ED.lvl.track.splice(i, 0, p);
+  ED.sel = { t: 'p', i }; ED.focus = x + pieceLen(p) / 2; edPanel();
+}
+function edAddHaz(k, extra) {
+  edChange(); const end = trackEnd(), x = r2(clamp(cam.x, 4, Math.max(4, end)));
+  ED.lvl.haz.push(Object.assign({ k, x }, HAZ[k].def, extra)); ED.sel = { t: 'h', i: ED.lvl.haz.length - 1 }; edPanel();
+}
+function edSetPiece(i, k, v) {
+  const p = ED.lvl.track[i];
+  if (k === 'l') { const end = pieceStart(i) + pieceLen(p); shiftAfter(end, v - p.l); }
+  p[k] = v;
+}
+function edDelete() {
+  const s = ED.sel; if (!s || s.t === 'f') return; edChange();
+  if (s.t === 'p') { const p = ED.lvl.track[s.i], end = pieceStart(s.i) + pieceLen(p); ED.lvl.track.splice(s.i, 1); shiftAfter(end, -pieceLen(p)); }
+  else ED.lvl.haz.splice(s.i, 1);
+  ED.sel = null; edPanel();
+}
+function selTitle() {
+  const s = ED.sel; if (!s) return ''; if (s.t === 'f') return 'Finish line';
+  if (s.t === 'p') { const p = ED.lvl.track[s.i]; return p ? (p.k === 'gap' && p.s ? 'Spike pit' : PIECES[p.k].label) : ''; }
+  const z = ED.lvl.haz[s.i]; return z ? (z.k === 'saw' && z.a ? 'Moving saw' : HAZ[z.k].label) : '';
+}
+const fmtv = (v, st) => st >= 1 ? String(Math.round(v)) : st >= 0.1 ? v.toFixed(1) : v.toFixed(2);
+function edPanel() {
+  const P = $('#edPanel'), s = ED.sel;
+  $('#edHint').hidden = !!s; P.hidden = !s; if (!s) return;
+  let title = selTitle(), props = [], obj = null, extra = '';
+  if (s.t === 'p') { obj = ED.lvl.track[s.i]; if (!obj) { ED.sel = null; return edPanel(); } const D = PIECES[obj.k]; props = D.props;
+    if (D.spikes) extra = `<button class="eb" data-act="spikes" aria-pressed="${!!obj.s}">Spikes: ${obj.s ? 'On' : 'Off'}</button>`; }
+  else if (s.t === 'h') { obj = ED.lvl.haz[s.i]; if (!obj) { ED.sel = null; return edPanel(); } props = HAZ[obj.k].props; }
+  else { extra = '<span class="pnote">Drag the flag to move it.</span><button class="eb" data-act="finEnd">Put it at the end</button>'; }
+  P.innerHTML = `<div class="ph"><h3>${title}</h3><button class="eb x" data-act="close" aria-label="Close">×</button></div>` +
+    props.map(([k, lab, a, b, st, u]) => `<label class="prop"><span>${lab}</span><output>${fmtv(obj[k], st)}${u}</output><input type="range" min="${a}" max="${b}" step="${st}" value="${obj[k]}" data-k="${k}"></label>`).join('') +
+    `<div class="prow">${extra}${s.t !== 'f' ? '<button class="eb del" data-act="del">Delete</button>' : ''}</div>`;
+}
+$('#edPanel').addEventListener('input', e => {
+  const inp = e.target, k = inp.dataset && inp.dataset.k, s = ED.sel; if (!k || !s) return;
+  const v = +inp.value; edChange(s.t + s.i + ':' + k);
+  if (s.t === 'p') edSetPiece(s.i, k, v); else ED.lvl.haz[s.i][k] = v;
+  const D = s.t === 'p' ? PIECES[ED.lvl.track[s.i].k] : HAZ[ED.lvl.haz[s.i].k], pr = D.props.find(q => q[0] === k);
+  inp.previousElementSibling.textContent = fmtv(v, pr[4]) + pr[5];
+});
+$('#edPanel').addEventListener('change', () => { ED.histKey = ''; const h = $('#edPanel h3'); if (h) h.textContent = selTitle(); });
+$('#edPanel').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, s = ED.sel;
+  if (a === 'close') { ED.sel = null; edPanel(); }
+  else if (a === 'del') edDelete();
+  else if (a === 'spikes') { edChange(); const p = ED.lvl.track[s.i]; p.s = p.s ? 0 : 1; edPanel(); }
+  else if (a === 'finEnd') { edChange(); ED.lvl.fin = null; edPanel(); }
+});
+$('#edTools').addEventListener('wheel', e => { const t = e.currentTarget; if (t.scrollWidth > t.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { t.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+$('#edTools').addEventListener('click', e => {
+  const b = e.target.closest('[data-add]'); if (!b) return; const [t, k] = b.dataset.add.split(':');
+  if (t === 'p') k === 'spikepit' ? edAddPiece('gap', { s: 1 }) : edAddPiece(k);
+  else if (t === 'h') k === 'msaw' ? edAddHaz('saw', { y: 2.3, r: 0.55, a: 1.5, p: 3 }) : edAddHaz(k);
+  else { edChange(); ED.lvl.fin = r2(clamp(cam.x, 4, trackEnd() + 6)); ED.sel = { t: 'f', i: 0 }; edPanel(); }
+});
+$('#edTheme').innerHTML = Object.keys(THEMES).map(k => `<option value="${k}">${THEME_NAMES[k] || k}</option>`).join('');
+$('#edTheme').addEventListener('change', e => { edChange(); ED.lvl.theme = e.target.value; });
+$('#edName').addEventListener('input', e => { ED.lvl.name = e.target.value.slice(0, 32); ED.changed = true; });
+$('#edUndo').addEventListener('click', edUndo);
+$('#edSave').addEventListener('click', edSave);
+$('#edTest').addEventListener('click', edTest);
+$('#edMine').addEventListener('click', showMine);
+$('#edShare').addEventListener('click', showShare);
+$('#edMenu').addEventListener('click', () => guardLeave(edExit));
+
+/* My levels, sharing and shared links */
+function showMine() {
+  const list = myLevels(), wrap = el('div', 'mine');
+  if (!list.length) wrap.append(el('p', '', 'No saved levels yet. Make one in the Level Maker and press Save to keep it here.'));
+  for (const lv of list) {
+    const row = el('div', 'myl'), info = el('div', 'mi'), acts = el('div', 'ma');
+    info.append(el('b', 'nm', lv.name), el('span', 'ms', (THEME_NAMES[lv.theme] || '') + ' · ' + lv.track.length + ' pieces · ' + lv.haz.length + ' hazards'));
+    const del = btn('Delete', () => {
+      if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Sure?'; return; }
+      store.set('mine', myLevels().filter(o => o.id !== lv.id)); if (ED.id === lv.id) ED.id = null; row.remove(); renderLevels();
+    });
+    acts.append(btn('Play', () => guardLeave(() => playCustom(lv, false)), 'pri'), btn('Edit', () => guardLeave(() => openEditor(lv, lv.id))), del);
+    row.append(info, acts); wrap.append(row);
+  }
+  const imp = el('div', 'imp'), inp = el('input', 'txt');
+  inp.placeholder = 'Paste a level link'; inp.setAttribute('aria-label', 'Level link or code'); inp.autocomplete = 'off';
+  imp.append(inp, btn('Open', () => { const lv = lvlFromCode(inp.value); if (!lv) { toast('That link does not work'); return; } guardLeave(() => openEditor(lv, null)); }));
+  wrap.append(el('p', 'pnote', 'Got a link from a friend? Paste it here to open their level.'), imp);
+  dialog('My levels', wrap, [{ label: 'New level', fn: () => guardLeave(() => openEditor(newLevel(), null)) }, { label: 'Close' }]);
+}
+function copyText(s, inp) {
+  const fb = () => { inp.focus(); inp.select(); toast('Now copy the link'); };
+  try { navigator.clipboard.writeText(s).then(() => toast('Link copied'), fb); } catch (e) { fb(); }
+}
+function showShare() {
+  if (!ED.lvl.track.length) { toast('Add some track first'); return; }
+  const link = location.href.split('#')[0] + '#lvl=' + lvlCode(ED.lvl), wrap = el('div', 'share'), inp = el('input', 'txt');
+  inp.readOnly = true; inp.value = link; inp.setAttribute('aria-label', 'Link to your level');
+  wrap.append(el('p', '', 'Anyone with this link can play your level and open it in their own Level Maker.'), inp);
+  const acts = [{ label: 'Copy link', pri: true, keep: true, fn: () => copyText(link, inp) }];
+  if (navigator.share) acts.push({ label: 'Share…', keep: true, fn: () => navigator.share({ title: ED.lvl.name + ' · Scooter Mayhem', url: link }).catch(() => {}) });
+  acts.push({ label: 'Close' });
+  dialog('Share your level', wrap, acts);
+}
+function checkLink() {
+  const m = /^#lvl=([\w-]+)$/.exec(location.hash); if (!m) return;
+  const lv = lvlFromCode(m[1]); if (!lv) { toast('That level link is broken'); return; }
+  const p = el('p'); p.append('Someone shared a level with you: ', el('b', '', lv.name), '.');
+  dialog('Shared level', p, [{ label: 'Play it', pri: true, fn: () => guardLeave(() => playCustom(lv, false)) }, { label: 'Open in Level Maker', fn: () => guardLeave(() => openEditor(lv, null)) }, { label: 'Not now' }]);
+}
+addEventListener('hashchange', checkLink);
+
+/* the canvas in the editor: tap to select, drag to move things or look around, pinch or scroll to zoom */
+const toWorld = (sx, sy) => ({ x: cam.x + (sx - W / 2) / cam.z, y: cam.y - (sy - H * 0.6) / cam.z });
+const toScreen = (x, y) => ({ x: W / 2 + (x - cam.x) * cam.z, y: H * 0.6 - (y - cam.y) * cam.z });
+function hazAnchor(z, i) {
+  const H = G.haz[ED.def.hazBase + i], gy = groundY(z.x);
+  if (H && H.type === z.k && H.body && (z.k === 'saw' || z.k === 'crate' || z.k === 'ball' || z.k === 'crusher')) {
+    const p = H.body.getPosition(); return { x: p.x, y: p.y, r: z.k === 'crusher' ? 1.1 : z.k === 'ball' ? 0.8 : z.k === 'saw' ? z.r : 0.45 };
+  }
+  if (z.k === 'spikes') return { x: z.x, y: gy + 0.25, r: Math.max(0.4, z.w / 2) };
+  return { x: z.x, y: gy + 0.1, r: 0.35 };
+}
+function hitTest(sx, sy) {
+  let best = null, bd = 1e9;
+  const test = (t, i, x, y, r) => { const p = toScreen(x, y), d = Math.hypot(p.x - sx, p.y - sy); if (d < Math.max(24, r * cam.z) && d < bd) { bd = d; best = { t, i }; } };
+  ED.lvl.haz.forEach((z, i) => { const a = hazAnchor(z, i); test('h', i, a.x, a.y, a.r); });
+  test('f', 0, G.finishX + 1.1, groundY(G.finishX) + 3.2, 1.3);
+  return best;
+}
+function edTap(sx, sy) {
+  const w = toWorld(sx, sy), R = ED.def.ranges; let sel = null;
+  if (w.y < groundY(w.x) + 1.5) for (let i = 0; i < R.length; i++) if (w.x >= R[i][0] && w.x < R[i][1]) { sel = { t: 'p', i }; break; }
+  ED.sel = sel; edPanel();
+}
+cv.addEventListener('pointerdown', e => {
+  if (state !== 'edit') return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (er) {}
+  ED.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ED.ptrs.size === 2) { const [a, b] = [...ED.ptrs.values()]; ED.drag = { mode: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zoomMul, m: toWorld((a.x + b.x) / 2, (a.y + b.y) / 2) }; return; }
+  if (ED.ptrs.size > 2) return;
+  const hit = hitTest(e.clientX, e.clientY), w = toWorld(e.clientX, e.clientY);
+  if (hit) {
+    ED.sel = hit; edPanel(); const z = hit.t === 'h' ? ED.lvl.haz[hit.i] : null;
+    ED.drag = { mode: 'move', hit, sx: e.clientX, sy: e.clientY, ox: (z ? z.x : G.finishX) - w.x, oy: z && z.k === 'saw' ? groundY(z.x) + z.y - w.y : 0, moved: false };
+  } else ED.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, moved: false };
+});
+cv.addEventListener('pointermove', e => {
+  if (state !== 'edit' || !ED.ptrs.has(e.pointerId)) return;
+  ED.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); const d = ED.drag; if (!d) return;
+  if (d.mode === 'pinch') {
+    const [a, b] = [...ED.ptrs.values()]; if (!b) return; const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    zoomMul = clamp(d.z0 * Math.hypot(a.x - b.x, a.y - b.y) / d.d0, 0.3, 2.5); resize();
+    cam.x = d.m.x - (mx - W / 2) / cam.z; cam.y = d.m.y + (my - H * 0.6) / cam.z; return;
+  }
+  if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return; d.moved = true;
+  if (d.mode === 'pan') { cam.x = d.cx - (e.clientX - d.sx) / cam.z; cam.y = d.cy + (e.clientY - d.sy) / cam.z; return; }
+  const w = toWorld(e.clientX, e.clientY), end = trackEnd(); edChange('drag');
+  if (d.hit.t === 'f') ED.lvl.fin = r2(clamp(w.x + d.ox, 4, end + 6));
+  else { const z = ED.lvl.haz[d.hit.i]; if (!z) return; z.x = r2(clamp(w.x + d.ox, 3, end + 6)); if (z.k === 'saw') z.y = r2(clamp(w.y + d.oy - groundY(z.x), 0.2, 6)); }
+});
+function edPtrUp(e) {
+  if (!ED.ptrs.delete(e.pointerId) || state !== 'edit') return; const d = ED.drag;
+  if (d && d.mode === 'pan' && !d.moved && !ED.ptrs.size) edTap(e.clientX, e.clientY);
+  if (d && d.mode === 'move') { ED.histKey = ''; edPanel(); }
+  if (!ED.ptrs.size || (d && d.mode === 'pinch')) ED.drag = null;
+}
+cv.addEventListener('pointerup', edPtrUp); cv.addEventListener('pointercancel', edPtrUp);
+cv.addEventListener('wheel', e => {
+  if (state !== 'edit') return; e.preventDefault(); const w = toWorld(e.clientX, e.clientY);
+  zoomMul = clamp(zoomMul * Math.exp(-e.deltaY * 0.0015), 0.3, 2.5); resize();
+  cam.x = w.x - (e.clientX - W / 2) / cam.z; cam.y = w.y + (e.clientY - H * 0.6) / cam.z;
+}, { passive: false });
+function drawEditor() {   // drawn in world space over the level: piece edges, the selection, swing paths
+  const lw = 1 / cam.z, R = ED.def.ranges, s = ED.sel;
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255,210,31,.75)'; ctx.lineWidth = 2 * lw; ctx.beginPath();
+  for (const [a] of R) { const y = groundY(a + 0.01); ctx.moveTo(a, y - 0.3); ctx.lineTo(a, y + 0.5); }
+  if (R.length) { const e = ED.def.end, y = groundY(e - 0.01); ctx.moveTo(e, y - 0.3); ctx.lineTo(e, y + 0.5); }
+  ctx.stroke();
+  if (s && s.t === 'p' && R[s.i]) { const [a, b] = R[s.i]; ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 6 * lw; ctx.beginPath();
+    for (let x = a, f = 1; x <= b + 1e-6; x += 0.08, f = 0) { const y = groundY(Math.min(x, b - 0.001)) + 0.04; f ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke(); }
+  ctx.setLineDash([7 * lw, 6 * lw]);
+  ED.lvl.haz.forEach((z, i) => {
+    const H = G.haz[ED.def.hazBase + i]; if (!H || H.type !== z.k) return;
+    ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.5 * lw;
+    if (z.k === 'ball') { ctx.beginPath(); ctx.arc(H.ax, H.ay, H.len, -Math.PI / 2 - z.a, -Math.PI / 2 + z.a); ctx.stroke(); }
+    else if (z.k === 'crusher') ctx.strokeRect(z.x - 1.1, H.bot - 0.7, 2.2, 1.4);
+    if (s && s.t === 'h' && s.i === i) { const an = hazAnchor(z, i); ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 2.5 * lw; ctx.beginPath(); ctx.arc(an.x, an.y, an.r + 0.2, 0, TAU); ctx.stroke(); }
+  });
+  if (s && s.t === 'f') { const fx = G.finishX; ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 2.5 * lw; ctx.beginPath(); ctx.arc(fx + 1.1, groundY(fx) + 3.2, 1.5, 0, TAU); ctx.stroke(); }
+  ctx.restore();
+}
 
 /* ---------------- loop ---------------- */
 let lastT = performance.now(), acc = 0, hudT = 0;
@@ -1483,11 +1947,13 @@ function frame(now) {
     hudT -= dt; if (hudT <= 0) { $('#hudTime').textContent = fmt(G.t); $('#hudProg').style.width = clamp(G.chest.body.getPosition().x / G.finishX * 100, 0, 100) + '%'; hudT = 0.1; }
   } else if (eng && AC) eng.g.gain.setTargetAtTime(0, AC.currentTime, 0.1);
   if (state === 'menu') { cam.x += dt * 0.6; }
+  if (state === 'edit' && ED.dirty) edRebuild(true);
   render();
   requestAnimationFrame(frame);
 }
-resize(); showMenu(); requestAnimationFrame(frame);
-window.__SM = { get world() { return world; }, cam, setZoom(m) { zoomMul = m; resize(); }, start: startLevel, step(n) { for (let i = 0; i < n; i++) physStep(); updateFx(n * DT); camFollow(n * DT); }, IN, get G() { return G; }, menu: showMenu, render, LEVELS, groundY: x => groundY(x) };
+resize(); showMenu(); checkLink(); requestAnimationFrame(frame);
+window.__SM = { get world() { return world; }, cam, setZoom(m) { zoomMul = m; resize(); }, start: startLevel, step(n) { for (let i = 0; i < n; i++) physStep(); updateFx(n * DT); camFollow(n * DT); }, IN, get G() { return G; }, menu: showMenu, render, LEVELS, groundY: x => groundY(x),
+  ed: { open: lv => openEditor(lv || newLevel(), null), get lvl() { return ED.lvl; }, get sel() { return ED.sel; }, code: lvlCode, decode: lvlFromCode, newLevel, setCustom: lv => { CUSTOM = customDef(cleanLevel(lv)); }, toScreen: (x, y) => toScreen(x, y), anchor: i => hazAnchor(ED.lvl.haz[i], i) } };
 }
 </script>
 </body>

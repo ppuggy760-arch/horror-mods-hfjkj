@@ -1,15 +1,16 @@
 # Scooter Mayhem — notes for Claude
 
-A Happy Wheels–style ragdoll game: a jointed 2D human rides an electric scooter through 6 levels of
+A Happy Wheels–style ragdoll game: a jointed 2D human rides an electric scooter through 7 levels of
 spikes, saw blades, mines, wrecking balls and crushers. Limbs can be torn off, there is blood, and
-the run ends when the rider dies or comes off the scooter.
+the run ends when the rider dies or comes off the scooter. Players can also build, save and share their own
+levels in the Level Maker.
 
 ## Layout
 
-- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 1,470 lines). No build step.
+- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 1,960 lines). No build step.
 - `vendor/planck.min.js` — planck.js 1.4.2 (a JavaScript port of Box2D), MIT, see `vendor/LICENSE-planck.txt`.
 - `assets/bg/*.jpg` — one photo panorama strip per theme; `assets/tex/*.jpg` — 512 px photo textures.
-  All CC0 from Poly Haven, listed in `assets/CREDITS.md` (about 2.2 MB in total).
+  All CC0 from Poly Haven, listed in `assets/CREDITS.md` (about 2.5 MB in total).
 - `tools/level-check.mjs` — headless test that drives the real game and checks every level can be finished.
 - `tools/make-assets.py` — rebuilds `assets/` from the Poly Haven originals (crop, resize, colour grade).
 - Website files: `manifest.webmanifest`, `.nojekyll`, `assets/icon*.{svg,png}`, `assets/apple-touch-icon.png`,
@@ -36,6 +37,7 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 | simulation | `control()` (motor, lean, assists, pose motors), `physStep()`, `updateFx(dt)` |
 | camera + render | canvas drawing: background, terrain, hazards, scooter, rider (`drawPart`), particles; see "Rendering" below |
 | UI | menu, HUD, result card, keyboard and touch pads |
+| level maker | `PIECES`, `HAZ`, `cleanLevel`, `customDef`, the editor state `ED`, dialogs, My levels, share links, editor pointer handling, `drawEditor` |
 | loop | `requestAnimationFrame` loop with a fixed physics step, plus the `window.__SM` test hooks |
 
 ## Physics conventions
@@ -112,6 +114,34 @@ scooter is short, so it flips backwards easily without these.
 - Pits (`Terrain().pit`, kept in `G.pits`) get a dark far wall in `drawTerrain`, so they read as holes, not windows
   onto the background photo.
 
+## Level Maker
+
+- A custom level is plain data: `{ v: 1, name, theme, track: [{ k, l, h, n, s }], haz: [{ k, x, ... }], fin }`.
+  Track pieces (`PIECES`): `flat`, `up`, `down` (`l` length, `h` height), `hills` (`n` bumps), `ramp` (a kicker),
+  `gap` (a pit, `s: 1` for spikes). Hazards (`HAZ`): `spikes` (`w`), `mine`, `saw` (`y` height above ground, `r`,
+  `a` up/down travel, `p` cycle, `o` phase), `crate` (`n` stack level), `ball` (`a` swing, `o` phase), `crusher`
+  (`p`, `o`). Each prop is `[key, label, min, max, step, unit]`; the editor's sliders come straight from them.
+- `customDef(lv)` turns the data into a `LEVELS`-style entry using the same `Terrain()` builder and `h.*` helpers.
+  The track starts after a fixed 16 m run-up (x = −14 to 2), so piece *i* starts at `pieceStart(i)`. The finish
+  defaults to the end of the track. `buildLevel(-1)` builds `CUSTOM`; `G.idx === -1` means a custom run.
+- `def.ranges` holds each piece's x range (for tapping) and `def.hazBase` the number of spike-pit hazards that
+  come first in `G.haz`, so `G.haz[def.hazBase + i]` is the live hazard for `lv.haz[i]`.
+- Hazards have absolute x positions. Inserting, resizing or deleting a piece shifts every hazard (and the finish)
+  after it (`shiftAfter`), so they stay on the same bit of track.
+- **Untrusted input:** share links (`#lvl=` + base64url JSON) and localStorage go through `cleanLevel()`, which
+  keeps only known piece and hazard kinds (own properties only), clamps every number to its slider range, caps
+  sizes (80 pieces, 1,500 m, 100 hazards) and limits the name to 32 characters. Level names are only ever shown
+  with `textContent`, never `innerHTML`.
+- Editor state `ED`: the level being edited, the selection (`{ t: 'p' | 'h' | 'f', i }`), the undo history (JSON
+  snapshots; `edChange(key)` before every change, one snapshot per drag or slider gesture), `dirty` (rebuild on
+  the next frame) and `changed` (unsaved, so leaving asks first via `guardLeave`). `state === 'edit'` stops the
+  physics; the loop rebuilds the level when `ED.dirty` and `render()` adds `drawEditor()`.
+- Saved levels: localStorage key `scootmayhem.mine` (newest first, up to 60). Dialogs are in-page (`dialog()`),
+  because native `alert`/`confirm` are blocked in some places the game runs.
+- Test hooks: `__SM.ed` has `open(lv)`, `lvl`, `sel`, `code(lv)`, `decode(code)`, `newLevel()`, `setCustom(lv)`
+  (then `start(-1)`), `toScreen(x, y)` and `anchor(i)`. `npm run check` also rides the example level that a new
+  custom level starts from, so keep it finishable.
+
 ## Gore and damage
 
 - `onPostSolve` turns each contact impulse into `dv = impulse / part mass` (m/s).
@@ -153,6 +183,12 @@ Rules of thumb that came out of testing:
 - Players stop to time moving hazards, so leave 12+ m of flat or downhill after one before any jump,
   and space moving hazards 8+ m apart so there is a safe place to wait between them.
 - Crates must stay light (3 kg) and sit on flat ground, or they get pushed up slopes and block the scooter.
+- Two mine hops (`kicker(2.4, 0.65)` over mines at +1, +2, +3 m) need about 14 m of flat between them, or the
+  rider is still unsettled from the first landing.
+- Two spike pits in a row: after the first landing use `flat(6).slope(8, -1.2).flat(2).kicker(3.2, 1.0)` before
+  the second 5 m pit (as in Spike Valley); a plain `flat(5)` run-up is too slow.
+- Dead of Night (level 7) is the hardest: at its first moving saw only about 15% of start times get through
+  (61% in The Gauntlet), and its crushers and wrecking balls form one long timing gate. `check:full` passes.
 
 ## Testing
 

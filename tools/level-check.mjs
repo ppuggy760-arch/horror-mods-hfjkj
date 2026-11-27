@@ -117,6 +117,14 @@ for (const L of todo) {
   if (!ok) failed = true;
 }
 
+// The Level Maker's example level (what a new custom level starts as) must stay finishable too.
+if (!levels.length) {
+  console.log('\nLevel Maker example level');
+  const ex = await page.evaluate(() => { const S = window.__SM; S.ed.setCustom(S.ed.newLevel()); return window.__ride(-1, { noTimed: true }); });
+  console.log(`  geometry : ${fmt(ex)}${ex.won ? '' : '  <-- FAIL'}`);
+  if (!ex.won) failed = true;
+}
+
 if (errors.length) { console.log('\nPage errors:\n  ' + errors.join('\n  ')); failed = true; }
 await browser.close();
 console.log(failed ? '\nSome checks failed.' : '\nAll checks passed.');

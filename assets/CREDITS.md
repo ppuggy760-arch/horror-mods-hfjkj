@@ -14,6 +14,7 @@ required. We credit them anyway. `tools/make-assets.py` rebuilds this folder fro
 | `waste.jpg` | Minefield | [Minedump Flats](https://polyhaven.com/a/minedump_flats) | cropped, resized |
 | `yard.jpg` | Wrecking Yard | [Freight Station](https://polyhaven.com/a/freight_station) | cropped, resized, graded to dusk |
 | `hell.jpg` | The Gauntlet | [The Sky is on Fire](https://polyhaven.com/a/the_sky_is_on_fire) | cropped, resized, red gradient map |
+| `night.jpg` | Dead of Night | [Rogland Clear Night](https://polyhaven.com/a/rogland_clear_night) | cropped, resized |
 
 ## Textures (`tex/`): diffuse maps, 512 px
 

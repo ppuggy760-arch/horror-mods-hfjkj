@@ -102,7 +102,7 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
 
 #rotate{position:fixed;left:50%;top:max(64px,calc(env(safe-area-inset-top) + 56px));transform:translateX(-50%);background:var(--yel);color:#111;font-weight:700;font-size:13px;border-radius:999px;padding:6px 6px 6px 14px;display:flex;gap:6px;align-items:center;border:2px solid #000;white-space:nowrap}
 #rotate button{width:28px;height:28px;border-radius:50%;background:#111;color:var(--yel);font-weight:800}
-#toast{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);font-family:Bungee,Rubik,sans-serif;font-size:clamp(26px,6vw,48px);color:var(--yel);-webkit-text-stroke:1.5px #000;text-shadow:0 4px 0 #000;pointer-events:none;opacity:0;transition:opacity .25s;white-space:nowrap}
+#toast{position:fixed;left:50%;top:30%;transform:translate(-50%,-50%);width:max-content;max-width:calc(100% - 32px);text-align:center;text-wrap:balance;font-family:Bungee,Rubik,sans-serif;font-size:clamp(22px,5vw,44px);line-height:1.1;color:var(--yel);-webkit-text-stroke:1.5px #000;text-shadow:0 4px 0 #000;pointer-events:none;opacity:0;transition:opacity .25s}
 #toast.show{opacity:1}
 
 /* level maker */
@@ -116,12 +116,20 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
 .eb:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 #000}
 #edName{width:clamp(110px,22vw,210px);font:700 14px Rubik,sans-serif;background:#0e0f12;user-select:text;-webkit-user-select:text}
 #edTheme{font:800 14px Rubik,sans-serif;max-width:150px}
-#edHint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);text-align:center;font-size:13px;font-weight:700;background:rgba(10,11,14,.7);border-radius:999px;padding:5px 12px;pointer-events:none}
-#edTools{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;overflow-x:auto;padding:14px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:linear-gradient(rgba(10,11,14,0),rgba(10,11,14,.85) 40%);scrollbar-width:thin;touch-action:pan-x}
-.tl{flex:none;font-family:Bungee,Rubik,sans-serif;font-size:11px;color:var(--yel);padding:0 2px 0 6px}
+#edHint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);text-align:center;font-size:13px;font-weight:700;background:rgba(10,11,14,.7);border-radius:999px;padding:5px 12px;pointer-events:none}
+#edTools{position:fixed;left:0;right:0;bottom:0;display:grid;gap:6px;padding:12px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));background:linear-gradient(rgba(10,11,14,0),rgba(10,11,14,.88) 35%)}
+.tabs,.items{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+.tabs::-webkit-scrollbar,.items::-webkit-scrollbar{display:none}
+.tab{flex:none;min-height:34px;padding:4px 12px;border-radius:999px;border:2px solid #000;background:#2a2e37;font:800 13px Rubik,sans-serif;color:var(--ink)}
+.tab[aria-selected=true]{background:var(--yel);color:#111}
+.tb[aria-pressed=true]{background:var(--yel);color:#111}
+.tnote{flex:none;font-size:12px;opacity:.8;max-width:min(380px,60vw);white-space:normal}
+.chips{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.chip{min-height:34px;padding:4px 10px;border-radius:999px;border:2px solid #000;background:#2a2e37;font:700 12px Rubik,sans-serif;color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--yel);color:#111}
 .tb{flex:none;min-height:44px;padding:6px 12px;border-radius:12px;background:var(--panel);border:2px solid #000;box-shadow:0 3px 0 #000;font-weight:700;font-size:13px}
 .tb:active{transform:translateY(2px);box-shadow:0 1px 0 #000}
-#edPanel{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(76px + env(safe-area-inset-bottom));width:min(300px,calc(100% - 24px));max-height:calc(100% - 150px);overflow-y:auto;background:var(--panel);border:2px solid #000;border-radius:14px;box-shadow:0 4px 0 #000;padding:10px 12px 12px;display:grid;gap:8px;touch-action:pan-y}
+#edPanel{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(110px + env(safe-area-inset-bottom));width:min(310px,calc(100% - 24px));max-height:calc(100% - 180px);overflow-y:auto;background:var(--panel);border:2px solid #000;border-radius:14px;box-shadow:0 4px 0 #000;padding:10px 12px 12px;display:grid;gap:8px;touch-action:pan-y}
 #edPanel .ph{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #edPanel h3{margin:0;font:400 15px Bungee,Rubik,sans-serif;color:var(--yel)}
 #edPanel .x{min-height:34px;width:34px;padding:0;font-size:20px;line-height:1}
@@ -147,9 +155,8 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
 .imp{display:flex;gap:8px}
 .txt{flex:1;min-width:0;width:100%;min-height:42px;padding:6px 10px;border-radius:10px;border:2px solid #000;background:#0e0f12;color:var(--ink);font:500 14px Rubik,sans-serif;user-select:text;-webkit-user-select:text}
 @media (max-width:480px){.myl{grid-template-columns:minmax(0,1fr)}#edBar{gap:6px}.eb{padding:6px 9px;font-size:13px}#edTheme{max-width:118px}#edName{width:104px}}
-@media (max-height:460px){#edPanel{top:calc(64px + env(safe-area-inset-top));bottom:auto;max-height:calc(100% - 140px)}#edHint{display:none}}
+@media (max-height:460px){#edPanel{top:calc(60px + env(safe-area-inset-top));bottom:auto;max-height:calc(100% - 170px)}#edHint{display:none}}
 @media (min-width:641px){.levels{grid-template-columns:repeat(4,minmax(0,1fr))}}
-@media (min-width:1200px){#edTools{flex-wrap:wrap;justify-content:center}#edPanel{bottom:calc(130px + env(safe-area-inset-bottom))}#edHint{bottom:calc(130px + env(safe-area-inset-bottom))}}
 
 @media (max-width:640px){
   .levels{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -234,13 +241,10 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
   <div id="edHint">Drag to look around. Tap the track or a hazard to change it. Pinch or scroll to zoom.</div>
   <div id="edPanel" hidden></div>
   <div id="edTools" role="toolbar" aria-label="Add to your level">
-    <span class="tl">Track</span>
-    <button class="tb" data-add="p:flat" type="button">Flat</button><button class="tb" data-add="p:up" type="button">Uphill</button><button class="tb" data-add="p:down" type="button">Downhill</button><button class="tb" data-add="p:hills" type="button">Bumps</button><button class="tb" data-add="p:ramp" type="button">Ramp</button><button class="tb" data-add="p:gap" type="button">Gap</button><button class="tb" data-add="p:spikepit" type="button">Spike pit</button>
-    <span class="tl">Hazards</span>
-    <button class="tb" data-add="h:spikes" type="button">Spikes</button><button class="tb" data-add="h:mine" type="button">Mine</button><button class="tb" data-add="h:saw" type="button">Saw</button><button class="tb" data-add="h:msaw" type="button">Moving saw</button><button class="tb" data-add="h:crate" type="button">Crate</button><button class="tb" data-add="h:ball" type="button">Wrecking ball</button><button class="tb" data-add="h:crusher" type="button">Crusher</button>
-    <span class="tl">Goal</span>
-    <button class="tb" data-add="f" type="button">Finish line</button>
+    <div class="tabs" id="edTabs" role="tablist" aria-label="What to add"></div>
+    <div class="items" id="edItems"></div>
   </div>
+  <input type="file" id="edFile" accept="image/*" hidden>
 </div>
 
 <section id="dlg" class="screen" hidden>
@@ -296,6 +300,16 @@ function sfx(type, vol = 1) {
     f.type = 'lowpass'; f.frequency.setValueAtTime(1500, t); f.frequency.exponentialRampToValueAtTime(50, t + 1.2); dur = 1.3; g.gain.setValueAtTime(1.0 * vol, t);
     const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.8);
     og.gain.setValueAtTime(0.8 * vol, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.9); o.connect(og); og.connect(master); o.start(t); o.stop(t + 1);
+  }
+  else if (type === 'cannon') {
+    f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(80, t + 0.5); dur = 0.55; g.gain.setValueAtTime(0.9 * vol, t);
+    const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.4);
+    og.gain.setValueAtTime(0.6 * vol, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.45); o.connect(og); og.connect(master); o.start(t); o.stop(t + 0.5);
+  }
+  else if (type === 'twang') {
+    f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 2; dur = 0.12; g.gain.setValueAtTime(0.35 * vol, t);
+    const o = AC.createOscillator(), og = AC.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(160, t + 0.25);
+    og.gain.setValueAtTime(0.18 * vol, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(og); og.connect(master); o.start(t); o.stop(t + 0.32);
   }
   else if (type === 'win') {
     [523, 659, 784, 1046].forEach((fr, i) => { const o = AC.createOscillator(), og = AC.createGain(); o.type = 'square'; o.frequency.value = fr;
@@ -447,7 +461,8 @@ function buildLevel(idx) {
   world = new pl.World({ gravity: V(0, -9.8) });
   G = { idx, L, th: THEMES[L.theme], simT: 0, t: 0, haz: [], specs: [], parts: {}, partList: [], joints: [], att: [],
     blood: [], splats: [], fx: [], bleeders: [], hits: new Map(), queue: [], dead: false, bailed: false, won: false, over: false,
-    cause: '', limbs: 0, endAt: 0, slow: 0, flash: 0, shake: 0, statics: [], impales: 0, started: false, lean: 0 };
+    cause: '', limbs: 0, endAt: 0, slow: 0, flash: 0, shake: 0, statics: [], impales: 0, started: false, lean: 0,
+    objs: [], ospecs: [], solids: false, bgImg: L.bgImg || null };
   const t = Terrain();
   const specs = G.specs;
   const h = {
@@ -457,7 +472,8 @@ function buildLevel(idx) {
     saw(o) { specs.push(Object.assign({ type: 'saw' }, o)); },
     crate(x, y) { specs.push({ type: 'crate', x, y }); },
     ball(o) { specs.push(Object.assign({ type: 'ball' }, o)); },
-    crusher(o) { specs.push(Object.assign({ type: 'crusher' }, o)); }
+    crusher(o) { specs.push(Object.assign({ type: 'crusher' }, o)); },
+    obj(o) { G.ospecs.push(o); }
   };
   G.finishX = L.build(t, h); t.end();
   groundP = t.P; G.pits = t.pits;
@@ -465,6 +481,7 @@ function buildLevel(idx) {
   ground.createFixture(pl.Chain(t.P.map(p => V(p[0], p[1])), false), { friction: 0.9 });
   ground.setUserData({ kind: 'ground' });
   specs.forEach(makeHazard);
+  G.ospecs.forEach(makeObject);
   makeScooter(0);
   world.on('post-solve', onPostSolve);
   world.on('begin-contact', onBegin);
@@ -596,12 +613,19 @@ function udOf(f) { return f.getBody().getUserData() || {}; }
 function onBegin(c) {
   const a = udOf(c.getFixtureA()), b = udOf(c.getFixtureB());
   for (const [m, o] of [[a, b], [b, a]]) if (m.kind === 'mine' && !m.h.done && o.kind && o.kind !== 'ground' && o.kind !== 'spike' && o.kind !== 'mine') { m.h.done = true; G.queue.push(() => explode(m.h)); }
+  for (const [m, o] of [[a, b], [b, a]]) if (m.kind === 'tnt' && TNT_TRIG[o.kind]) tntBoom(m.h);
 }
+const TNT_TRIG = { part: 1, frame: 1, wheel: 1, shot: 1, spear: 1, ball: 1, crusher: 1, saw: 1 };
 function onPostSolve(c, imp) {
   const fa = c.getFixtureA(), fb = c.getFixtureB(); if (fa.isSensor() || fb.isSensor()) return;
   const a = udOf(fa), b = udOf(fb), n = imp.normalImpulses; const tot = (n[0] || 0) + (n[1] || 0);
   const sawFx = (u, o) => { if (u.kind === 'saw' && (o.kind === 'frame' || o.kind === 'wheel')) { if (Math.random() < 0.3) { const wm = c.getWorldManifold(null); const p = wm && wm.points[0]; if (p) sparks(p.x, p.y, 3); sfx('clang', 0.6); } } };
   sawFx(a, b); sawFx(b, a);
+  if (a.kind === 'tnt' && tot > 40) tntBoom(a.h); if (b.kind === 'tnt' && tot > 40) tntBoom(b.h);
+  for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'spear' && !u.q.stuck && !u.q.queued) {
+    if (o.kind === 'part') { u.q.queued = true; const wm = c.getWorldManifold(null), q0 = wm && wm.points[0], pp = o.part.body.getPosition(), pt = q0 ? { x: q0.x, y: q0.y } : { x: pp.x, y: pp.y }; G.queue.push(() => spearHit(o.part, u.q, pt)); }
+    else if (o.kind === 'ground' || o.kind === 'line' || (o.kind === 'block' && o.h.body && o.h.body.isStatic())) { u.q.queued = true; const q = u.q; G.queue.push(() => { q.stuck = true; if (q.b) { q.b.setLinearVelocity(V(0, 0)); q.b.setAngularVelocity(0); q.b.setStatic(); for (let f = q.b.getFixtureList(); f; f = f.getNext()) f.setSensor(true); } }); }   // stuck spears stay put but are no longer solid
+  }
   for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'spike' && (o.kind === 'wheel' || o.kind === 'frame') && !G.dead && !G.bailed && G.att.some(x => x.alive)) { G.queue.push(() => { G.cause = 'spikebike'; for (const x of G.att) releaseAtt(x); sfx('clang', 1); }); }
   for (const [u, o] of [[a, b], [b, a]]) {
     if (u.kind !== 'part' || !o.kind) continue;
@@ -641,7 +665,7 @@ function applyHit(p, dv, pt, src) {
   p.hp -= over * p.dmg; addWound(p, pt, over > 5);
   sfx(over > 5 ? 'crunch' : 'thud', clamp(over / 6, 0.35, 1)); if (over > 3) sfx('splat', 0.6);
   G.shake = Math.max(G.shake, Math.min(0.25, over * 0.03));
-  const cause = { ground: 'impact', crate: 'impact', frame: 'impact', wheel: 'impact', ball: 'ball', crusher: 'crusher', spike: 'spike' }[src] || 'impact';
+  const cause = { ground: 'impact', crate: 'impact', frame: 'impact', wheel: 'impact', ball: 'ball', crusher: 'crusher', spike: 'spike', shot: 'cannon', spear: 'spear' }[src] || 'impact';
   if (p.type === 'head') {
     if (S.gore && (dv > 17 || (src === 'crusher' && dv > 11))) sever(p, cause === 'impact' ? 'decap' : cause);
     if (p.hp <= 0) kill(cause === 'impact' ? 'head' : cause);
@@ -690,7 +714,7 @@ function kill(cause) {
   for (const J of G.joints) if (J.alive) setLimp(J);
   for (const a of G.att) releaseAtt(a);
 }
-function explode(h) {
+function explode(h, cause = 'mine') {
   const x = h.x, y = (h.y != null ? h.y : groundY(h.x)) + 0.1, R = 4.2;
   for (let b = world.getBodyList(); b; b = b.getNext()) {
     if (!b.isDynamic()) continue; const p = b.getWorldCenter(), dx = p.x - x, dy = p.y - (y - 0.6), d = Math.hypot(dx, dy);
@@ -701,8 +725,8 @@ function explode(h) {
   for (const p of G.partList) {
     const q = p.body.getPosition(), d = Math.hypot(q.x - x, q.y - y); if (d > R2) continue; const f = 1 - d / R2;
     p.hp -= 150 * f; addWound(p, q, true); spray(q.x, q.y, Math.round(25 * f), 0, 4, 6, 3);
-    if (S.gore && f > 0.38 && Math.random() < 0.75) sever(p, 'mine');
-    if ((p.vital && p.hp <= 0) || f > 0.7) kill('mine');
+    if (S.gore && f > 0.38 && Math.random() < 0.75) sever(p, cause);
+    if ((p.vital && p.hp <= 0) || f > 0.7) kill(cause);
   }
   for (const a of G.att) { const q = a.part.body.getPosition(); if (Math.hypot(q.x - x, q.y - y) < 3.4) releaseAtt(a); }
   for (let i = 0; i < 46; i++) { const a = rnd(0.1, Math.PI - 0.1), s = rnd(2, 10); G.fx.push({ type: 'fire', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.35, 0.8), max: 0.8, r: rnd(0.15, 0.45) }); }
@@ -711,6 +735,7 @@ function explode(h) {
   G.fx.push({ type: 'ring', x, y, life: 0.35, max: 0.35, r: 0.2 });
   G.flash = 1; G.shake = 0.6; sfx('boom', 1);
   world.destroyBody(h.body); h.body = null; h.gone = true;
+  for (const O of G.objs) if (O.k === 'tnt' && !O.done && O.body) { const q = O.body.getPosition(); if (Math.hypot(q.x - x, q.y - y) < 3.5) tntBoom(O); }   // chain reactions
 }
 
 /* ---------------- simulation ---------------- */
@@ -724,14 +749,14 @@ function control() {
   const gas = ok && IN.gas, brk = (ok && IN.brake) || G.won, lean = ok ? (IN.fwd ? 1 : 0) - (IN.back ? 1 : 0) : 0;
   const w = G.wr.getAngularVelocity() - G.frame.getAngularVelocity();
   G.grounded = touching(G.wr) || touching(G.wf);
-  const pitch = G.frame.getAngle() - groundAngle(G.frame.getPosition().x);
+  const surf = G.solids ? surfAngle(G.frame.getPosition().x) : groundAngle(G.frame.getPosition().x), pitch = G.frame.getAngle() - surf;
   const wheelie = G.grounded && pitch > 0.2 && !IN.back;
   if (gas) { G.jr.setMotorSpeed(-72); G.jr.setMaxMotorTorque(wheelie ? clamp(44 * (1 - (pitch - 0.2) * 4), 0, 44) : 44); }
   else if (brk) { if (w < -1.5 || G.won) { G.jr.setMotorSpeed(0); G.jr.setMaxMotorTorque(G.won ? 25 : 75); } else { G.jr.setMotorSpeed(20); G.jr.setMaxMotorTorque(24); } }
   else { G.jr.setMotorSpeed(0); G.jr.setMaxMotorTorque(0.8); }
   G.lean = lerp(G.lean, lean, 0.08);
   if (ok && !lean && G.grounded) {
-    const fr = G.frame, x = fr.getPosition().x, err = fr.getAngle() - groundAngle(x), av = fr.getAngularVelocity() - 0;
+    const fr = G.frame, err = fr.getAngle() - surf, av = fr.getAngularVelocity();
     fr.applyTorque(clamp(-(err * 420 + av * 60), -440, 440), true);
   } else if (ok && !lean) {
     const fr = G.frame, a = Math.atan2(Math.sin(fr.getAngle()), Math.cos(fr.getAngle())), av = fr.getAngularVelocity();
@@ -751,6 +776,7 @@ function control() {
 function touching(b) { for (let ce = b.getContactList(); ce; ce = ce.next) { if (ce.contact.isTouching()) { const k = (ce.other.getUserData() || {}).kind; if (k !== 'part' && k !== 'frame' && k !== 'wheel') return true; } } return false; }
 function physStep() {
   for (const h of G.haz) if (h.update && !h.gone) h.update(G.simT);
+  for (const O of G.objs) if (O.update) O.update(G.simT);
   control();
   world.step(DT, 10, 6);
   G.simT += DT;
@@ -763,10 +789,11 @@ function physStep() {
   const q = G.queue; G.queue = []; for (const fn of q) fn();
   if (!G.dead && !G.won) {
     const c = G.chest.body.getPosition();
-    if (c.y < -28) kill('fall');
+    if (c.y < groundY(c.x) - 20) kill('fall');
     else if (!G.bailed && G.started) {
       const fa = Math.abs(Math.atan2(Math.sin(G.frame.getAngle()), Math.cos(G.frame.getAngle())));
-      const fp = G.frame.getPosition(), low = c.y - groundY(c.x) < 0.75 || G.head.body.getPosition().y - groundY(G.head.body.getPosition().x) < 0.5 || (fa > 2.0 && fp.y - groundY(fp.x) < 1.0);
+      const fp = G.frame.getPosition(), hp = G.head.body.getPosition(), fl = (x, y) => G.solids ? floorY(x, y) : groundY(x);
+      const low = c.y - fl(c.x, c.y) < 0.75 || hp.y - fl(hp.x, hp.y) < 0.5 || (fa > 2.0 && fp.y - fl(fp.x, fp.y) < 1.0);
       G.stuckT = low ? (G.stuckT || 0) + DT : 0;
       if (G.stuckT > 1.2) { G.cause = 'crash'; for (const a of G.att) releaseAtt(a); }
       G.idleT = IN.gas && Math.abs(G.frame.getLinearVelocity().x) < 0.35 ? (G.idleT || 0) + DT : 0;
@@ -814,6 +841,289 @@ function updateFx(dt) {
   G.flash = Math.max(0, G.flash - dt * 3.5); G.shake = Math.max(0, G.shake - dt * 1.2);
 }
 
+/* ---------------- objects (Level Maker) ---------------- */
+// Things placed freely in custom levels: blocks (box, circle, wedge), weapons (cannon, spear gun), exploding
+// barrels (tnt), spike strips (fspk), drawn ground (line), decorations (deco) and the player's own pictures (pic).
+// customDef() passes them to h.obj(); buildLevel() makes them with makeObject() into G.objs. Angles are degrees.
+const D2R = Math.PI / 180;
+const MATS = {   // density is per square metre (2D)
+  wood:   { label: 'Wood', dens: 60, fr: 0.6, rest: 0.05, tex: 'planks', tile: 1.2, col: '#9a6a3a' },
+  metal:  { label: 'Metal', dens: 250, fr: 0.35, rest: 0.05, tex: 'plate', tile: 0.9, col: '#6d757f' },
+  stone:  { label: 'Stone', dens: 180, fr: 0.8, rest: 0.02, tex: 'concrete', tile: 2.2, col: '#8a857c' },
+  ice:    { label: 'Ice', dens: 90, fr: 0.02, rest: 0.05, col: '#a9dcef' },
+  bouncy: { label: 'Bouncy', dens: 40, fr: 0.7, rest: 0.92, col: '#d8342b' }
+};
+const DECO = {   // natural size in metres; drawn with the bottom centre at (x, y)
+  arrow: { label: 'Arrow sign', w: 1.2, h: 1.8 }, warn: { label: 'Warning sign', w: 1.1, h: 2 }, skull: { label: 'Skull sign', w: 1, h: 1.9 },
+  text: { label: 'Text sign', w: 2.6, h: 2 }, tree: { label: 'Tree', w: 3.6, h: 5.5 }, pine: { label: 'Pine tree', w: 2.8, h: 6.4 },
+  rock: { label: 'Rock', w: 1.7, h: 1 }, cone: { label: 'Traffic cone', w: 0.5, h: 0.7 }, lamp: { label: 'Street lamp', w: 1.3, h: 4.6 }
+};
+const IMGC = {};   // the player's own pictures (data URLs), loaded, by id
+function picImg(id, data) { if (!IMGC[id] && data) { const im = new Image(); im.src = data; IMGC[id] = im; } return IMGC[id]; }
+const imgReady = im => im && im.complete && im.naturalWidth > 0;
+
+function makeObject(o) {
+  const O = { o, k: o.k, body: null }; G.objs.push(O);
+  const ang = (o.a || 0) * D2R;
+  if (o.k === 'box' || o.k === 'circle' || o.k === 'wedge') {
+    const M = MATS[o.m] || MATS.wood, b = world.createBody({ type: o.f ? 'static' : 'dynamic', position: V(o.x, o.y), angle: ang });
+    let sh;
+    if (o.k === 'box') sh = pl.Box(o.w / 2, o.h / 2);
+    else if (o.k === 'circle') sh = pl.Circle(o.r);
+    else { const s = o.fl ? -1 : 1; sh = pl.Polygon([V(-s * o.w / 2, -o.h / 2), V(s * o.w / 2, -o.h / 2), V(s * o.w / 2, o.h / 2)]); }
+    b.createFixture(sh, { density: M.dens, friction: M.fr, restitution: M.rest });
+    b.setUserData({ kind: 'block', h: O }); O.body = b; O.M = M; G.solids = true;
+  } else if (o.k === 'cannon' || o.k === 'spear') {
+    const cn = o.k === 'cannon', bw = cn ? 1 : 0.7, bh = cn ? 0.5 : 0.36, b = world.createBody({ type: 'static', position: V(o.x, o.y) });
+    b.createFixture(pl.Box(bw / 2, bh / 2), { friction: 0.6 }); b.setUserData({ kind: 'block', h: O });
+    Object.assign(O, { body: b, bw, bh, pv: { x: o.x, y: o.y + bh / 2 }, len: cn ? 1.25 : 1.1, ang, proj: [], k0: Math.floor(-o.o), fired: -9, update: T => objFire(O, T) });
+    G.solids = true;
+  } else if (o.k === 'tnt') {
+    const b = world.createBody({ type: 'dynamic', position: V(o.x, o.y), angle: ang });
+    b.createFixture(pl.Box(0.3, 0.42), { density: 30 / (0.6 * 0.84), friction: 0.6, restitution: 0.05 });
+    b.setUserData({ kind: 'tnt', h: O }); O.body = b;
+  } else if (o.k === 'fspk') {
+    const b = world.createBody({ type: 'static', position: V(o.x, o.y), angle: ang }), n = Math.max(1, Math.floor(o.w / 0.26));
+    O.tips = []; O.blood = 0;
+    for (let i = 0; i < n; i++) { const x = -o.w / 2 + (i + 0.5) * o.w / n, hgt = 0.5 + ((i * 37) % 5) * 0.03;
+      b.createFixture(pl.Polygon([V(x - 0.12, 0.02), V(x + 0.12, 0.02), V(x, hgt)]), { friction: 0.6 }); O.tips.push({ x, h: hgt }); }
+    b.setUserData({ kind: 'spike', h: O }); O.body = b;
+  } else if (o.k === 'line') {
+    const P = o.pts, b = world.createBody({ type: 'static' });
+    b.createFixture(pl.Chain(P.map(p => V(p[0], p[1])), false), { friction: 0.9 }); b.setUserData({ kind: 'line', h: O }); O.body = b; G.solids = true;
+    O.x0 = Math.min(...P.map(p => p[0])); O.x1 = Math.max(...P.map(p => p[0]));
+    O.N = P.map((p, i) => { const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)]; let nx = a[1] - c[1], ny = c[0] - a[0]; const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l; if (ny < 0) { nx = -nx; ny = -ny; } return [nx, ny]; });
+  }
+}
+function objFire(O, T) {   // weapons: tidy old projectiles, keep spears pointing along their flight, fire on the beat
+  const o = O.o, cn = o.k === 'cannon';
+  for (let i = O.proj.length - 1; i >= 0; i--) {
+    const q = O.proj[i], p = q.b.getPosition();
+    if (T - q.t > (cn ? 8 : 14) || p.y < groundY(p.x) - 30) { world.destroyBody(q.b); O.proj.splice(i, 1); continue; }
+    if (!cn && !q.stuck) { const v = q.b.getLinearVelocity(); if (v.lengthSquared() > 4) q.b.setTransform(p, Math.atan2(v.y, v.x)); }
+  }
+  const k = Math.floor(T / o.p - o.o); if (k <= O.k0) return; O.k0 = k;
+  if (Math.abs(G.chest.body.getPosition().x - o.x) > 45) return;   // only when the rider is near
+  if (O.proj.length >= (cn ? 5 : 8)) world.destroyBody(O.proj.shift().b);
+  const dx = Math.cos(O.ang), dy = Math.sin(O.ang), mx = O.pv.x + dx * O.len, my = O.pv.y + dy * O.len;
+  const b = world.createBody({ type: 'dynamic', position: V(mx, my), angle: O.ang, bullet: true });
+  if (cn) b.createFixture(pl.Circle(0.2), { density: 30 / (Math.PI * 0.04), friction: 0.4, restitution: 0.2 });
+  else b.createFixture(pl.Box(0.55, 0.03), { density: 2.5 / (1.1 * 0.06), friction: 0.3 });
+  const q = { b, t: T, stuck: false, queued: false }; b.setUserData({ kind: cn ? 'shot' : 'spear', h: O, q });
+  b.setLinearVelocity(V(dx * o.v, dy * o.v)); O.proj.push(q); O.fired = T;
+  for (let i = 0; i < (cn ? 14 : 5); i++) G.fx.push({ type: cn ? 'fire' : 'smoke', x: mx, y: my, vx: dx * rnd(1, 5) + rnd(-1, 1), vy: dy * rnd(1, 5) + rnd(-1, 1), life: rnd(0.15, 0.4), max: 0.4, r: cn ? rnd(0.1, 0.25) : rnd(0.05, 0.12) });
+  if (cn) for (let i = 0; i < 6; i++) G.fx.push({ type: 'smoke', x: mx, y: my, vx: dx * rnd(0.5, 2), vy: dy * rnd(0.5, 2) + 0.5, life: rnd(0.8, 1.5), max: 1.5, r: rnd(0.2, 0.4) });
+  sfx(cn ? 'cannon' : 'twang', 0.8);
+}
+function spearHit(p, q, pt) {   // a spear sticks in the rider
+  if (!q.b || q.stuck) return; q.stuck = true;
+  const v = q.b.getLinearVelocity(), sp = v.length(), l = p.body.getLocalPoint(V(pt.x, pt.y));
+  world.createJoint(pl.WeldJoint({}, q.b, p.body, V(pt.x, pt.y)));
+  spray(pt.x, pt.y, 26, v.x * 0.1, v.y * 0.1, 4, 2); addWound(p, pt, true); p.hp -= 30 + sp * 1.5;
+  G.bleeders.push({ body: p.body, lx: l.x, ly: l.y, t: 2.5, rate: 22 });
+  sfx('crunch', 1); sfx('splat', 0.8); G.shake = Math.max(G.shake, 0.15);
+  if (p.vital && !G.dead && !G.won) for (const a of G.att) releaseAtt(a);
+  if (p.vital && p.hp <= 0) kill('spear'); else if (p.hp <= 0 && S.gore) sever(p, 'spear');
+}
+function tntBoom(O) {
+  if (O.done || !O.body) return; O.done = true;
+  G.queue.push(() => { if (!O.body) return; const p = O.body.getPosition(); O.x = p.x; O.y = p.y - 0.42; explode(O, 'tnt'); });
+}
+function floorY(x, y) {   // the highest solid surface under (x, y): terrain, blocks or drawn ground
+  let fy = groundY(x); if (!G.solids) return fy;
+  world.rayCast(V(x, y + 0.05), V(x, y - 30), (f, p, n, fr) => { const k = (f.getBody().getUserData() || {}).kind; if (k !== 'block' && k !== 'line') return -1; if (p.y > fy) fy = p.y; return fr; });
+  return fy;
+}
+function surfAngle(x) {   // slope under the wheels: from the contact normal on blocks and drawn ground
+  for (const w of [G.wr, G.wf]) for (let ce = w.getContactList(); ce; ce = ce.next) {
+    const c = ce.contact, k = (ce.other.getUserData() || {}).kind; if (!c.isTouching() || (k !== 'block' && k !== 'line')) continue;
+    const wm = c.getWorldManifold(null); if (!wm || !wm.points[0]) continue;
+    let nx = wm.normal.x, ny = wm.normal.y; const wp = w.getPosition(), pt = wm.points[0];
+    if ((wp.x - pt.x) * nx + (wp.y - pt.y) * ny < 0) { nx = -nx; ny = -ny; }
+    return Math.atan2(-nx, ny);
+  }
+  return groundAngle(x);
+}
+
+/* drawing */
+function drawBgPic(im) {   // the player's own background picture, mirrored side by side so it never ends
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const sh = H * 1.08, sw = sh * im.naturalWidth / im.naturalHeight, top = (H - sh) / 2 + clamp((cam.y - 1) * cam.z * 0.03, -H * 0.04, H * 0.04);
+  const off = ((cam.x * cam.z * 0.04) % (2 * sw) + 2 * sw) % (2 * sw);
+  for (let x = -off, i = 0; x < W; x += sw, i++) {
+    if (x + sw < 0) continue;
+    if (i % 2) { ctx.save(); ctx.translate(x + sw, top); ctx.scale(-1, 1); ctx.drawImage(im, 0, 0, sw + 0.5, sh); ctx.restore(); } else ctx.drawImage(im, x, top, sw + 0.5, sh);
+  }
+}
+function drawLines(x0, x1) {   // ground drawn in the Level Maker: a band of the theme's soil with its top layer
+  const th = G.th, body = pat(th.body, th.bodyT), top = pat(th.topTex, th.topT);
+  ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const O of G.objs) {
+    if (O.k !== 'line' || O.x1 < x0 - 1 || O.x0 > x1 + 1) continue; const P = O.o.pts, N = O.N;
+    ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    for (let i = P.length - 1; i >= 0; i--) ctx.lineTo(P[i][0] - N[i][0] * 0.34, P[i][1] - N[i][1] * 0.34);
+    ctx.closePath(); ctx.fillStyle = body || th.dirt[0]; ctx.fill(); ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.fill();
+    if (th.gtint) { ctx.fillStyle = th.gtint; ctx.fill(); }
+    ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1.2 / cam.z; ctx.stroke();
+    ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.strokeStyle = top || th.top; ctx.lineWidth = 0.12; ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 0.03; ctx.stroke();
+  }
+  ctx.restore();
+}
+function blockPath(o) {
+  ctx.beginPath();
+  if (o.k === 'box') ctx.rect(-o.w / 2, -o.h / 2, o.w, o.h);
+  else if (o.k === 'circle') ctx.arc(0, 0, o.r, 0, TAU);
+  else { const s = o.fl ? -1 : 1; ctx.moveTo(-s * o.w / 2, -o.h / 2); ctx.lineTo(s * o.w / 2, -o.h / 2); ctx.lineTo(s * o.w / 2, o.h / 2); ctx.closePath(); }
+}
+function drawBlock(O) {
+  const o = O.o, M = O.M, b = O.body, p = b.getPosition(), r = o.k === 'circle' ? o.r : Math.max(o.w, o.h) / 2;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(b.getAngle());
+  blockPath(o); ctx.fillStyle = (M.tex && pat(M.tex, M.tile)) || M.col; ctx.fill();
+  ctx.save(); ctx.clip();
+  if (o.m === 'ice') { ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 0.04; ctx.beginPath(); for (let i = -3; i <= 3; i++) { ctx.moveTo(i * r * 0.5 - r, -r); ctx.lineTo(i * r * 0.5 + r * 0.4, r); } ctx.stroke(); }
+  if (o.m === 'bouncy') { ctx.fillStyle = '#ffd21f'; if (o.k === 'circle') { ctx.beginPath(); ctx.arc(0, 0, o.r * 0.55, 0, TAU); ctx.fill(); } else ctx.fillRect(-r * 2, (o.h || 0) / 2 - Math.min(0.12, o.h * 0.4), r * 4, 0.12); }
+  if (o.m === 'metal' && o.k === 'box') for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) bolt(sx * (o.w / 2 - 0.08), sy * (o.h / 2 - 0.08), Math.min(0.035, o.h * 0.2));
+  const u = upLocal(), g = ctx.createLinearGradient(-u[0] * r, -u[1] * r, u[0] * r, u[1] * r);
+  g.addColorStop(0, 'rgba(0,0,0,.4)'); g.addColorStop(0.55, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(255,255,255,.2)'); ctx.fillStyle = g; ctx.fillRect(-r * 2, -r * 2, r * 4, r * 4);
+  ctx.restore();
+  blockPath(o); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 1.3 / cam.z; ctx.stroke();
+  ctx.restore();
+}
+function spearShape(x0) {   // shaft x0..x0+0.93, steel tip to x0+1.1, red flights at the back
+  ctx.fillStyle = '#7a5532'; ctx.fillRect(x0, -0.025, 0.95, 0.05);
+  ctx.fillStyle = '#d7dce2'; ctx.beginPath(); ctx.moveTo(x0 + 0.93, -0.05); ctx.lineTo(x0 + 1.1, 0); ctx.lineTo(x0 + 0.93, 0.05); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#d3121f'; ctx.beginPath(); ctx.moveTo(x0, 0.02); ctx.lineTo(x0 + 0.16, 0.02); ctx.lineTo(x0 + 0.04, 0.1); ctx.closePath(); ctx.moveTo(x0, -0.02); ctx.lineTo(x0 + 0.16, -0.02); ctx.lineTo(x0 + 0.04, -0.1); ctx.closePath(); ctx.fill();
+}
+function drawWeapon(O) {
+  const o = O.o, cn = o.k === 'cannon';
+  ctx.save(); ctx.translate(O.pv.x, O.pv.y); ctx.rotate(O.ang);
+  ctx.translate(-clamp(1 - (G.simT - O.fired) / 0.3, 0, 1) * (cn ? 0.2 : 0.06), 0);   // recoil
+  if (cn) {
+    const g = ctx.createLinearGradient(0, -0.22, 0, 0.22); g.addColorStop(0, '#0d0e10'); g.addColorStop(0.35, '#5b616b'); g.addColorStop(0.55, '#2a2d33'); g.addColorStop(1, '#0b0c0e');
+    ctx.beginPath(); ctx.moveTo(-0.38, -0.22); ctx.lineTo(1.18, -0.16); ctx.lineTo(1.18, 0.16); ctx.lineTo(-0.38, 0.22); ctx.quadraticCurveTo(-0.54, 0, -0.38, -0.22); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 1.2 / cam.z; ctx.stroke();
+    ctx.fillStyle = '#17191c'; ctx.fillRect(1.1, -0.2, 0.16, 0.4); ctx.fillRect(0.25, -0.205, 0.07, 0.41); ctx.fillRect(0.75, -0.185, 0.06, 0.37);
+    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(1.26, 0, 0.03, 0.12, 0, 0, TAU); ctx.fill();
+  } else {
+    ctx.fillStyle = '#2b2f36'; ctx.fillRect(-0.35, -0.07, 1.35, 0.14); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(-0.35, 0.03, 1.35, 0.025);
+    ctx.strokeStyle = '#4a3420'; ctx.lineWidth = 0.06; ctx.beginPath(); ctx.moveTo(0.8, -0.46); ctx.quadraticCurveTo(0.98, 0, 0.8, 0.46); ctx.stroke();
+    const ready = !G.started || G.simT - O.fired > 0.5;
+    ctx.strokeStyle = '#ddd'; ctx.lineWidth = 0.014; ctx.beginPath(); ctx.moveTo(0.8, -0.46); ctx.lineTo(ready ? 0.3 : 0.74, 0); ctx.lineTo(0.8, 0.46); ctx.stroke();
+    if (ready) spearShape(0.28);
+  }
+  ctx.restore();
+  steelBox(o.x - O.bw / 2, o.y - O.bh / 2, O.bw, O.bh, 'iron', 0.8, '#2b2f36'); hazStripes(o.x - O.bw / 2, o.y + O.bh / 2 - 0.09, O.bw, 0.09, 0.16);
+  ctx.fillStyle = '#16181b'; ctx.beginPath(); ctx.arc(O.pv.x, O.pv.y, cn ? 0.17 : 0.11, 0, TAU); ctx.fill(); bolt(O.pv.x, O.pv.y, 0.05);
+  for (const q of O.proj) {
+    const b = q.b, p = b.getPosition();
+    if (cn) { const g = ctx.createRadialGradient(p.x - 0.07, p.y + 0.07, 0.02, p.x, p.y, 0.2); g.addColorStop(0, '#8a9099'); g.addColorStop(1, '#0e0f11'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, 0.2, 0, TAU); ctx.fill(); }
+    else { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(b.getAngle()); spearShape(-0.55); ctx.restore(); }
+  }
+}
+function drawTnt(O) {
+  const b = O.body, p = b.getPosition(); ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(b.getAngle());
+  const g = ctx.createLinearGradient(-0.3, 0, 0.3, 0); g.addColorStop(0, '#4a0505'); g.addColorStop(0.42, '#d42a1f'); g.addColorStop(0.6, '#b51d15'); g.addColorStop(1, '#3d0404');
+  ctx.beginPath(); ctx.moveTo(-0.27, -0.42); ctx.lineTo(0.27, -0.42); ctx.quadraticCurveTo(0.33, 0, 0.27, 0.42); ctx.lineTo(-0.27, 0.42); ctx.quadraticCurveTo(-0.33, 0, -0.27, -0.42); ctx.closePath();
+  ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 1.2 / cam.z; ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; for (const y of [-0.3, 0.3]) ctx.fillRect(-0.3, y - 0.025, 0.6, 0.05);
+  ctx.fillStyle = '#ffd21f'; ctx.fillRect(-0.29, -0.12, 0.58, 0.24);
+  ctx.save(); ctx.scale(0.01, -0.01); ctx.font = '400 15px Bungee, Rubik, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#111'; ctx.fillText('TNT', 0, 1); ctx.restore();
+  ctx.restore();
+}
+function drawFspk(O) {
+  const o = O.o, b = O.body, p = b.getPosition(), bw = o.w + 0.2;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(b.getAngle());
+  ctx.fillStyle = pat('plate', 0.7) || '#2b2f36'; ctx.fillRect(-bw / 2, -0.08, bw, 0.11); ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(-bw / 2, -0.08, bw, 0.03);
+  const rust = pat('iron', 0.6);
+  for (const t of O.tips) {
+    const g = ctx.createLinearGradient(t.x - 0.12, 0, t.x + 0.12, 0); g.addColorStop(0, '#5f6670'); g.addColorStop(0.42, '#eef2f5'); g.addColorStop(0.55, '#a8b0b9'); g.addColorStop(1, '#3f454d');
+    ctx.beginPath(); ctx.moveTo(t.x - 0.12, 0.02); ctx.lineTo(t.x, t.h); ctx.lineTo(t.x + 0.12, 0.02); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+    if (rust) { ctx.globalAlpha = 0.4; ctx.fillStyle = rust; ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 0.012; ctx.stroke();
+    if (O.blood > 0.2 && S.gore) { const k = Math.min(1, O.blood / 5) * (0.5 + hash(t.x * 7 + o.x) * 0.5), yy = t.h * (1 - 0.6 * k), ww = 0.12 * (t.h - yy) / t.h;
+      ctx.fillStyle = 'rgba(140,3,10,.92)'; ctx.beginPath(); ctx.moveTo(t.x - ww, yy); ctx.lineTo(t.x, t.h); ctx.lineTo(t.x + ww, yy); ctx.lineTo(t.x + ww * 0.4, yy - 0.08 * k); ctx.lineTo(t.x - ww * 0.3, yy - 0.03); ctx.fill(); }
+  }
+  ctx.restore();
+}
+function drawObjects(x0, x1) {
+  for (const O of G.objs) {
+    const k = O.k; if (k === 'line' || k === 'deco' || k === 'pic') continue;
+    if (k === 'cannon' || k === 'spear') { if (O.proj.length || (O.o.x > x0 - 3 && O.o.x < x1 + 3)) drawWeapon(O); continue; }
+    if (!O.body) continue; const p = O.body.getPosition(), ext = (O.o.w || (O.o.r || 0.5) * 2) / 2 + 1;
+    if (p.x < x0 - ext || p.x > x1 + ext) continue;
+    if (k === 'tnt') drawTnt(O); else if (k === 'fspk') drawFspk(O); else drawBlock(O);
+  }
+}
+function drawDecoItem(o) {   // local frame: bottom centre at (0, 0), natural size in metres
+  const d = o.d;
+  const post = (x, h) => { const g = ctx.createLinearGradient(x - 0.05, 0, x + 0.05, 0); g.addColorStop(0, '#4b525b'); g.addColorStop(0.45, '#c5cbd2'); g.addColorStop(1, '#3c4249'); ctx.fillStyle = g; ctx.fillRect(x - 0.05, 0, 0.1, h); };
+  ctx.lineJoin = 'round';
+  if (d === 'arrow') {
+    post(0, 1.3); ctx.beginPath(); ctx.rect(-0.6, 1.1, 1.2, 0.7); ctx.fillStyle = '#ffd21f'; ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 0.05; ctx.stroke();
+    ctx.fillStyle = '#111'; for (const dx of [-0.32, 0.06]) { ctx.beginPath(); ctx.moveTo(dx, 1.22); ctx.lineTo(dx + 0.12, 1.22); ctx.lineTo(dx + 0.32, 1.45); ctx.lineTo(dx + 0.12, 1.68); ctx.lineTo(dx, 1.68); ctx.lineTo(dx + 0.2, 1.45); ctx.closePath(); ctx.fill(); }
+  } else if (d === 'warn') {
+    post(0, 1.2); ctx.beginPath(); ctx.moveTo(-0.55, 1.02); ctx.lineTo(0.55, 1.02); ctx.lineTo(0, 1.98); ctx.closePath(); ctx.fillStyle = '#d3121f'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-0.4, 1.1); ctx.lineTo(0.4, 1.1); ctx.lineTo(0, 1.8); ctx.closePath(); ctx.fillStyle = '#ffd21f'; ctx.fill();
+    ctx.fillStyle = '#111'; ctx.fillRect(-0.035, 1.3, 0.07, 0.3); ctx.beginPath(); ctx.arc(0, 1.2, 0.045, 0, TAU); ctx.fill();
+  } else if (d === 'skull') {
+    post(0, 1.1); ctx.beginPath(); ctx.arc(0, 1.45, 0.45, 0, TAU); ctx.fillStyle = '#f2efe8'; ctx.fill(); ctx.lineWidth = 0.08; ctx.strokeStyle = '#d3121f'; ctx.stroke();
+    ctx.fillStyle = '#1a1a1a'; ctx.beginPath(); ctx.arc(0, 1.52, 0.2, 0, TAU); ctx.fill(); ctx.fillRect(-0.12, 1.28, 0.24, 0.16);
+    ctx.fillStyle = '#f2efe8'; for (const ex of [-0.08, 0.08]) { ctx.beginPath(); ctx.arc(ex, 1.54, 0.055, 0, TAU); ctx.fill(); }
+    ctx.beginPath(); ctx.moveTo(0, 1.46); ctx.lineTo(-0.03, 1.4); ctx.lineTo(0.03, 1.4); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#f2efe8'; ctx.lineWidth = 0.025; ctx.beginPath(); for (const tx of [-0.06, 0, 0.06]) { ctx.moveTo(tx, 1.29); ctx.lineTo(tx, 1.39); } ctx.stroke();
+  } else if (d === 'text') {
+    ctx.fillStyle = '#4f3520'; ctx.fillRect(-1.01, 0, 0.12, 1.2); ctx.fillRect(0.89, 0, 0.12, 1.2);
+    ctx.beginPath(); ctx.rect(-1.3, 1, 2.6, 1); ctx.fillStyle = pat('planks', 1.4) || '#9a6a3a'; ctx.fill(); ctx.fillStyle = 'rgba(255,235,200,.28)'; ctx.fill(); ctx.lineWidth = 0.06; ctx.strokeStyle = '#3a2614'; ctx.stroke();
+    const txt = o.t || 'Good luck!'; ctx.save(); ctx.translate(0, 1.5); ctx.scale(0.01, -0.01);
+    ctx.font = '400 40px Bungee, Rubik, sans-serif'; const tw = ctx.measureText(txt).width; if (tw > 236) ctx.scale(236 / tw, 236 / tw);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#1b1008'; ctx.fillText(txt, 0, 2); ctx.restore();
+  } else if (d === 'tree') {
+    const g = ctx.createLinearGradient(-0.2, 0, 0.2, 0); g.addColorStop(0, '#3b2414'); g.addColorStop(0.5, '#6e4a2c'); g.addColorStop(1, '#2e1c0f');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-0.24, 0); ctx.quadraticCurveTo(-0.12, 1.4, -0.14, 2.8); ctx.lineTo(0.14, 2.8); ctx.quadraticCurveTo(0.12, 1.4, 0.24, 0); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#4a3019'; ctx.lineWidth = 0.1; ctx.beginPath(); ctx.moveTo(0, 2.2); ctx.lineTo(-0.7, 3.1); ctx.moveTo(0.02, 2.5); ctx.lineTo(0.6, 3.3); ctx.stroke();
+    for (const [c, x, y, r] of [['#2c5520', 0, 3.6, 1.45], ['#33612a', -0.9, 3.3, 0.95], ['#386a2a', 0.9, 3.4, 1], ['#427630', -0.4, 4.3, 1], ['#4a8234', 0.45, 4.2, 0.9], ['#579340', 0, 4.75, 0.7]]) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+    ctx.fillStyle = 'rgba(255,255,220,.13)'; ctx.beginPath(); ctx.arc(-0.35, 4.55, 0.6, 0, TAU); ctx.fill();
+  } else if (d === 'pine') {
+    ctx.fillStyle = '#3b2414'; ctx.fillRect(-0.12, 0, 0.24, 1.2);
+    for (let i = 0; i < 4; i++) { const y = 0.8 + i * 1.25, w = 1.4 - i * 0.28, tip = y + 2.1 - i * 0.2;
+      ctx.fillStyle = ['#1f3d1b', '#24461f', '#2a5024', '#30592a'][i]; ctx.beginPath(); ctx.moveTo(-w, y); ctx.lineTo(w, y); ctx.lineTo(0, tip); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.moveTo(-w, y); ctx.lineTo(0, y); ctx.lineTo(0, tip); ctx.closePath(); ctx.fill(); }
+  } else if (d === 'rock') {
+    ctx.beginPath(); for (let i = 0; i <= 9; i++) { const t = i / 9 * Math.PI, r = 1 + (hash(i * 3.3 + 7) - 0.5) * 0.3; ctx.lineTo(Math.cos(t) * 0.82 * r, Math.sin(t) * 0.95 * r); } ctx.closePath();
+    ctx.fillStyle = pat('darkrock', 1.5) || '#6b665e'; ctx.fill(); ctx.fillStyle = 'rgba(200,195,185,.25)'; ctx.fill();
+    const g = ctx.createLinearGradient(0, 0, 0, 1); g.addColorStop(0, 'rgba(0,0,0,.35)'); g.addColorStop(1, 'rgba(255,255,255,.18)'); ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 0.025; ctx.stroke();
+  } else if (d === 'cone') {
+    ctx.fillStyle = '#b5400f'; ctx.fillRect(-0.25, 0, 0.5, 0.06);
+    const g = ctx.createLinearGradient(-0.2, 0, 0.2, 0); g.addColorStop(0, '#9a3412'); g.addColorStop(0.45, '#fb7c2b'); g.addColorStop(1, '#8a2e10');
+    ctx.beginPath(); ctx.moveTo(-0.19, 0.06); ctx.lineTo(0.19, 0.06); ctx.lineTo(0.045, 0.7); ctx.lineTo(-0.045, 0.7); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(-0.3, 0.24, 0.6, 0.08); ctx.fillRect(-0.3, 0.45, 0.6, 0.06); ctx.restore();
+  } else if (d === 'lamp') {
+    const g = ctx.createLinearGradient(-0.06, 0, 0.06, 0); g.addColorStop(0, '#2b2f36'); g.addColorStop(0.5, '#7d848e'); g.addColorStop(1, '#22252a');
+    ctx.fillStyle = g; ctx.fillRect(-0.06, 0, 0.12, 4.3); ctx.fillStyle = '#2b2f36'; ctx.fillRect(-0.12, 0, 0.24, 0.3);
+    ctx.strokeStyle = '#3c4249'; ctx.lineWidth = 0.07; ctx.beginPath(); ctx.moveTo(0, 4.2); ctx.quadraticCurveTo(0.05, 4.5, 0.7, 4.45); ctx.stroke();
+    ctx.fillStyle = '#23262b'; ctx.beginPath(); ctx.moveTo(0.45, 4.47); ctx.lineTo(0.95, 4.47); ctx.lineTo(0.85, 4.28); ctx.lineTo(0.55, 4.28); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff4c8'; ctx.fillRect(0.56, 4.24, 0.28, 0.05);
+    if (G.th.night || G.th.beam) { const lg = ctx.createRadialGradient(0.7, 4.2, 0, 0.7, 4.2, 1.6); lg.addColorStop(0, 'rgba(255,240,190,.5)'); lg.addColorStop(1, 'rgba(255,240,190,0)'); ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(0.7, 4.2, 1.6, 0, TAU); ctx.fill(); }
+  }
+}
+function picSize(o) { const im = IMGC[o.i], ar = imgReady(im) ? im.naturalHeight / im.naturalWidth : 0.75; return [o.s, o.s * ar]; }
+function drawDecor(ly, x0, x1) {   // decorations and pictures on one layer: 0 behind the ground, 1 normal, 2 in front of the rider
+  const dim = G.th.night ? 0.58 : G.th.gtint ? 0.8 : 1;   // drawn decorations darken to match dark scenery
+  for (const O of G.objs) {
+    const o = O.o; if ((O.k !== 'deco' && O.k !== 'pic') || o.ly !== ly) continue;
+    const reach = O.k === 'pic' ? o.s : 7 * o.s; if (o.x < x0 - reach || o.x > x1 + reach) continue;
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate((o.a || 0) * D2R);
+    if (O.k === 'pic') {
+      const im = IMGC[o.i], [w, h] = picSize(o);
+      if (imgReady(im)) { ctx.scale(1, -1); ctx.drawImage(im, -w / 2, -h / 2, w, h); }
+      else { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 2 / cam.z; ctx.strokeRect(-w / 2, -h / 2, w, h); }
+    } else { if (dim < 1) ctx.filter = `brightness(${dim})`; ctx.scale(o.d !== 'text' && o.fl ? -o.s : o.s, o.s); drawDecoItem(o); ctx.filter = 'none'; }
+    ctx.restore();
+  }
+}
+
 /* ---------------- camera + render ---------------- */
 let W = 0, H = 0, DPR = 1;
 const cam = { x: 0, y: 0, z: 40 }; let zoomMul = 1;
@@ -833,6 +1143,7 @@ function hash(i) { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s 
 function shade(hex, f) { const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255; r = Math.round(clamp(r * f, 0, 255)); g = Math.round(clamp(g * f, 0, 255)); b = Math.round(clamp(b * f, 0, 255)); return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1); }
 
 function drawBackground() {
+  if (G.bgImg && imgReady(IMGC[G.bgImg])) return drawBgPic(IMGC[G.bgImg]);
   const th = G.th, ph = th.photo, im = IMG['bg-' + G.L.theme];
   if (!im || !ph) return drawBackgroundVec();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1474,16 +1785,21 @@ function render() {
   const sh = G.shake * cam.z * 0.5, shx = rnd(-sh, sh), shy = rnd(-sh, sh);
   worldXf(shx, shy);
   const x0 = cam.x - W / 2 / cam.z - 1, x1 = cam.x + W / 2 / cam.z + 1, yb = cam.y - H / cam.z * 0.5 - 2;
+  drawDecor(0, x0, x1);
   drawFinish(false);
   drawTerrain(x0, x1, yb);
+  drawLines(x0, x1);
   drawSplats(x0, x1);
+  drawDecor(1, x0, x1);
   drawHazards(x0, x1);
+  drawObjects(x0, x1);
   drawShadow();
   drawBeam();
   drawPart(G.parts.uaF); drawPart(G.parts.faF);
   drawScooter();
   drawRider();
   drawParticles();
+  drawDecor(2, x0, x1);
   drawFinish(true);
   if (state === 'edit') drawEditor();
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1496,7 +1812,7 @@ function render() {
 let state = 'menu', rotateDismissed = false, menuSel = 0;
 const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
 const CAUSES = { saw: 'Sliced up by a saw blade.', spike: 'Impaled on the spikes.', mine: 'Stepped on a landmine. Sort of.', ball: 'Flattened by a wrecking ball.', crusher: 'Crushed flat.',
-  head: 'Landed head first. Helmets exist, you know.', body: 'Broke everything on impact.', decap: 'Lost his head. Completely.', halved: 'Snapped clean in half.', fall: 'Fell into the abyss.', bail: 'Thrown off the scooter.', crash: 'Crashed and stayed down.', stuck: 'Stuck. Gave up and fell over.', spikebike: 'Rode straight onto the spikes.', impact: 'Hit the ground way too hard.' };
+  head: 'Landed head first. Helmets exist, you know.', body: 'Broke everything on impact.', decap: 'Lost his head. Completely.', halved: 'Snapped clean in half.', fall: 'Fell into the abyss.', bail: 'Thrown off the scooter.', crash: 'Crashed and stayed down.', stuck: 'Stuck. Gave up and fell over.', spikebike: 'Rode straight onto the spikes.', impact: 'Hit the ground way too hard.', cannon: 'Shot by a cannon.', spear: 'Skewered by a spear.', tnt: 'Blown up by an exploding barrel.' };
 function renderLevels() {
   const n = myLevels().length;
   $('#levels').innerHTML = LEVELS.map((L, i) => { const b = S.best[i]; const th = THEMES[L.theme];
@@ -1580,58 +1896,109 @@ addEventListener('touchstart', () => { if (state === 'play') $('#pads').hidden =
 addEventListener('resize', resize);
 
 /* ---------------- level maker ---------------- */
-// A custom level is plain data: { v, name, theme, track: [{ k, l, h, n, s }], haz: [{ k, x, ... }], fin }.
-// customDef() turns it into a LEVELS-style entry and buildLevel(-1) builds CUSTOM. The track starts after a
-// fixed 16 m run-up (x = -14 to 2). Saved levels live in localStorage ('mine'); a share link carries one as
-// base64url JSON after #lvl=. Everything read from storage or a link goes through cleanLevel() first.
+// A custom level is plain data: { v: 2, name, theme, track: [{ k, l, h, n, s }], haz: [{ k, x, ... }],
+// obj: [{ k, x, y, ... } | { k: 'line', pts }], fin, bg, imgs }. customDef() turns it into a LEVELS-style entry
+// and buildLevel(-1) builds CUSTOM. The track starts after a fixed 16 m run-up (x = -14 to 2). Saved levels live
+// in localStorage ('mine'); a share link carries one as base64url JSON after #lvl= (without the player's own
+// pictures). Everything read from storage or a link goes through cleanLevel() first.
 const THEME_NAMES = { suburb: 'Suburb', desert: 'Desert', forest: 'Misty forest', waste: 'Wasteland', yard: 'Freight yard', hell: 'Inferno', night: 'Night' };
 const PIECES = {   // props: [key, label, min, max, step, unit]
-  flat:  { label: 'Flat', def: { l: 10 }, props: [['l', 'Length', 1, 60, 0.5, ' m']] },
-  up:    { label: 'Uphill', def: { l: 10, h: 2 }, props: [['l', 'Length', 2, 40, 0.5, ' m'], ['h', 'Height', 0.2, 8, 0.1, ' m']] },
-  down:  { label: 'Downhill', def: { l: 10, h: 2 }, props: [['l', 'Length', 2, 40, 0.5, ' m'], ['h', 'Drop', 0.2, 8, 0.1, ' m']] },
-  hills: { label: 'Bumps', def: { l: 16, h: 0.5, n: 2 }, props: [['l', 'Length', 4, 60, 0.5, ' m'], ['h', 'Height', 0.1, 1.5, 0.05, ' m'], ['n', 'Bumps', 1, 8, 1, '']] },
-  ramp:  { label: 'Ramp', def: { l: 3, h: 0.9 }, props: [['l', 'Length', 1.5, 6, 0.1, ' m'], ['h', 'Height', 0.3, 2.5, 0.05, ' m']] },
-  gap:   { label: 'Gap', def: { l: 5, h: 4, s: 0 }, props: [['l', 'Width', 1, 12, 0.1, ' m'], ['h', 'Depth', 1, 8, 0.5, ' m']], spikes: true }
+  flat:  { label: 'Flat', def: { l: 10 }, props: [['l', 'Length', 1, 200, 0.5, ' m']] },
+  up:    { label: 'Uphill', def: { l: 10, h: 2 }, props: [['l', 'Length', 2, 100, 0.5, ' m'], ['h', 'Height', 0.2, 30, 0.1, ' m']] },
+  down:  { label: 'Downhill', def: { l: 10, h: 2 }, props: [['l', 'Length', 2, 100, 0.5, ' m'], ['h', 'Drop', 0.2, 30, 0.1, ' m']] },
+  hills: { label: 'Bumps', def: { l: 16, h: 0.5, n: 2 }, props: [['l', 'Length', 4, 200, 0.5, ' m'], ['h', 'Height', 0.1, 2, 0.05, ' m'], ['n', 'Bumps', 1, 25, 1, '']] },
+  ramp:  { label: 'Ramp', def: { l: 3, h: 0.9 }, props: [['l', 'Length', 1.5, 10, 0.1, ' m'], ['h', 'Height', 0.3, 4, 0.05, ' m']] },
+  gap:   { label: 'Gap', def: { l: 5, h: 4, s: 0 }, props: [['l', 'Width', 1, 25, 0.1, ' m'], ['h', 'Depth', 1, 20, 0.5, ' m']], spikes: true }
 };
 const HAZ = {
-  spikes:  { label: 'Spikes', def: { w: 2 }, props: [['w', 'Width', 0.6, 8, 0.1, ' m']] },
+  spikes:  { label: 'Spikes', def: { w: 2 }, props: [['w', 'Width', 0.6, 20, 0.1, ' m']] },
   mine:    { label: 'Mine', def: {}, props: [] },
   saw:     { label: 'Saw', def: { y: 1.2, r: 0.6, a: 0, p: 3, o: 0 }, props: [['y', 'Height', 0.2, 6, 0.1, ' m'], ['r', 'Size', 0.3, 1.2, 0.05, ' m'], ['a', 'Moves up and down', 0, 3, 0.1, ' m'], ['p', 'Cycle time', 1, 6, 0.1, ' s'], ['o', 'Timing', 0, 1, 0.05, '']] },
   crate:   { label: 'Crate', def: { n: 0 }, props: [['n', 'Stacked on', 0, 3, 1, ' crates']] },
   ball:    { label: 'Wrecking ball', def: { a: 1, o: 0 }, props: [['a', 'Swing', 0.4, 1.3, 0.05, ''], ['o', 'Timing', 0, 6.2, 0.1, '']] },
   crusher: { label: 'Crusher', def: { p: 3.2, o: 0 }, props: [['p', 'Cycle time', 1.5, 6, 0.1, ' s'], ['o', 'Timing', 0, 1, 0.05, '']] }
 };
+const ANG = ['a', 'Angle', -180, 180, 5, '°'];
+const OBJ = {   // free-placed objects; extra flags: m material, f fixed, fl flip, ly layer
+  box:    { label: 'Box', def: { w: 1.2, h: 1.2, a: 0, m: 'wood', f: 1 }, props: [['w', 'Width', 0.2, 40, 0.1, ' m'], ['h', 'Height', 0.1, 40, 0.1, ' m'], ANG] },
+  circle: { label: 'Ball', def: { r: 0.6, m: 'stone', f: 0 }, props: [['r', 'Size', 0.1, 6, 0.05, ' m']] },
+  wedge:  { label: 'Wedge', def: { w: 3, h: 1.2, a: 0, m: 'stone', f: 1, fl: 0 }, props: [['w', 'Width', 0.3, 40, 0.1, ' m'], ['h', 'Height', 0.2, 20, 0.1, ' m'], ANG] },
+  cannon: { label: 'Cannon', def: { a: 160, p: 3, v: 15, o: 0 }, props: [['a', 'Aim', -180, 180, 5, '°'], ['p', 'Fires every', 0.6, 10, 0.1, ' s'], ['v', 'Power', 4, 30, 0.5, ''], ['o', 'Timing', 0, 1, 0.05, '']] },
+  spear:  { label: 'Spear gun', def: { a: 172, p: 2.5, v: 22, o: 0 }, props: [['a', 'Aim', -180, 180, 5, '°'], ['p', 'Fires every', 0.6, 10, 0.1, ' s'], ['v', 'Power', 6, 35, 0.5, ''], ['o', 'Timing', 0, 1, 0.05, '']] },
+  tnt:    { label: 'Exploding barrel', def: { a: 0 }, props: [] },
+  fspk:   { label: 'Spike strip', def: { w: 2, a: 0 }, props: [['w', 'Width', 0.5, 40, 0.1, ' m'], ANG] },
+  line:   { label: 'Drawn ground', def: {}, props: [] },
+  deco:   { label: 'Picture', def: { d: 'tree', s: 1, a: 0, fl: 0, ly: 1, t: '' }, props: [['s', 'Size', 0.2, 6, 0.05, '×'], ANG] },
+  pic:    { label: 'Your picture', def: { s: 3, a: 0, ly: 1 }, props: [['s', 'Width', 0.3, 60, 0.1, ' m'], ANG] }
+};
+const LIMIT = { pieces: 500, length: 20000, haz: 300, obj: 800, pts: 400, imgBytes: 5e6 };
 let CUSTOM = null;
-const ED = { lvl: null, def: null, sel: null, hist: [], histKey: '', dirty: false, changed: false, id: null, testing: false, shared: null, cam: null, focus: null, ptrs: new Map(), drag: null };
+const ED = { lvl: null, def: null, sel: null, hist: [], histKey: '', dirty: false, changed: false, id: null, testing: false, shared: null, cam: null, focus: null,
+  ptrs: new Map(), drag: null, tab: 'track', drawMode: false, stroke: null, fileFor: null };
+const own = (t, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(t, k);
 const num = (v, a, b, d) => { v = Number(v); return v === v && Number.isFinite(v) ? clamp(v, a, b) : d; };
 const r2 = v => Math.round(v * 100) / 100;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const btn = (label, fn, cls) => { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.type = 'button'; b.addEventListener('click', fn); return b; };
 const pieceLen = p => p.l + (p.k === 'ramp' ? 0.06 : 0);
 function pieceStart(i) { let x = 2; for (let j = 0; j < i; j++) x += pieceLen(ED.lvl.track[j]); return x; }
 function trackEnd() { return pieceStart(ED.lvl.track.length); }
-function shiftAfter(x, d) { for (const z of ED.lvl.haz) if (z.x >= x - 1e-6) z.x = r2(z.x + d); if (ED.lvl.fin != null && ED.lvl.fin >= x - 1e-6) ED.lvl.fin = r2(ED.lvl.fin + d); }
+function shiftAfter(x, d) {   // keep hazards, objects and the finish on the same bit of track when pieces change
+  for (const z of ED.lvl.haz) if (z.x >= x - 1e-6) z.x = r2(z.x + d);
+  for (const o of ED.lvl.obj) { if (o.k === 'line') { if (o.pts[0][0] >= x - 1e-6) for (const p of o.pts) p[0] = r2(p[0] + d); } else if (o.x >= x - 1e-6) o.x = r2(o.x + d); }
+  if (ED.lvl.fin != null && ED.lvl.fin >= x - 1e-6) ED.lvl.fin = r2(ED.lvl.fin + d);
+}
 
-function cleanLevel(o) {
+function cleanLevel(o, allowImgs) {   // the only way level data gets in: known kinds, clamped numbers, capped sizes
   if (!o || typeof o !== 'object' || !Array.isArray(o.track)) return null;
-  const lv = { v: 1, name: String(o.name || 'Shared level').slice(0, 32), theme: typeof o.theme === 'string' && Object.prototype.hasOwnProperty.call(THEMES, o.theme) ? o.theme : 'suburb', track: [], haz: [], fin: null };
+  const lv = { v: 2, name: String(o.name || 'Shared level').slice(0, 32), theme: own(THEMES, o.theme) ? o.theme : 'suburb', track: [], haz: [], obj: [], fin: null, bg: null, imgs: {} };
   let len = 0;
-  for (const p of o.track.slice(0, 80)) {
-    const P = p && PIECES[p.k]; if (!P || !Object.prototype.hasOwnProperty.call(PIECES, p.k)) continue;
+  for (const p of o.track.slice(0, LIMIT.pieces)) {
+    if (!p || !own(PIECES, p.k)) continue; const P = PIECES[p.k];
     const q = { k: p.k }; for (const [key, , a, b] of P.props) q[key] = num(p[key], a, b, P.def[key]);
     if (P.spikes) q.s = p.s ? 1 : 0;
-    len += q.l; if (len > 1500) break; lv.track.push(q);
+    len += q.l; if (len > LIMIT.length) break; lv.track.push(q);
   }
-  for (const z of (Array.isArray(o.haz) ? o.haz : []).slice(0, 100)) {
-    const Z = z && HAZ[z.k]; if (!Z || !Object.prototype.hasOwnProperty.call(HAZ, z.k)) continue;
-    const q = { k: z.k, x: num(z.x, -10, 1600, 10) }; for (const [key, , a, b] of Z.props) q[key] = num(z[key], a, b, Z.def[key]);
+  for (const z of (Array.isArray(o.haz) ? o.haz : []).slice(0, LIMIT.haz)) {
+    if (!z || !own(HAZ, z.k)) continue; const Z = HAZ[z.k];
+    const q = { k: z.k, x: num(z.x, -10, 25000, 10) }; for (const [key, , a, b] of Z.props) q[key] = num(z[key], a, b, Z.def[key]);
     lv.haz.push(q);
   }
-  if (o.fin != null) lv.fin = num(o.fin, 4, 1600, null);
+  if (allowImgs && o.imgs && typeof o.imgs === 'object') { let total = 0;
+    for (const id of Object.keys(o.imgs).slice(0, 60)) { const d = o.imgs[id];
+      if (!/^i[a-z0-9]{1,20}$/.test(id) || typeof d !== 'string' || d.length > 3e6 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d)) continue;
+      total += d.length; if (total > LIMIT.imgBytes) break; lv.imgs[id] = d; } }
+  for (const z of (Array.isArray(o.obj) ? o.obj : []).slice(0, LIMIT.obj)) {
+    if (!z || !own(OBJ, z.k)) continue; const Z = OBJ[z.k], q = { k: z.k };
+    if (z.k === 'line') {
+      const pts = [];
+      for (const p of (Array.isArray(z.pts) ? z.pts : []).slice(0, LIMIT.pts)) {
+        if (!Array.isArray(p)) continue; const x = num(p[0], -50, 25000, NaN), y = num(p[1], -600, 600, NaN); if (x !== x || y !== y) continue;
+        const L = pts[pts.length - 1]; if (L && Math.hypot(x - L[0], y - L[1]) < 0.08) continue; pts.push([r2(x), r2(y)]);
+      }
+      if (pts.length >= 2) { q.pts = pts; lv.obj.push(q); } continue;
+    }
+    q.x = num(z.x, -50, 25000, 10); q.y = num(z.y, -600, 600, 0);
+    for (const [key, , a, b] of Z.props) q[key] = num(z[key], a, b, Z.def[key]);
+    if ('a' in Z.def && !('a' in q)) q.a = num(z.a, -180, 180, 0);
+    if ('m' in Z.def) q.m = own(MATS, z.m) ? z.m : Z.def.m;
+    if ('f' in Z.def) q.f = z.f ? 1 : 0;
+    if ('fl' in Z.def) q.fl = z.fl ? 1 : 0;
+    if ('ly' in Z.def) q.ly = z.ly === 0 || z.ly === 2 ? z.ly : 1;
+    if (z.k === 'deco') { q.d = own(DECO, z.d) ? z.d : 'tree'; q.t = String(z.t || '').slice(0, 24); }
+    if (z.k === 'pic') { if (!own(lv.imgs, z.i)) continue; q.i = z.i; }
+    lv.obj.push(q);
+  }
+  if (own(lv.imgs, o.bg)) lv.bg = o.bg;
+  const used = new Set(lv.obj.filter(q => q.k === 'pic').map(q => q.i)); if (lv.bg) used.add(lv.bg);
+  for (const id of Object.keys(lv.imgs)) if (!used.has(id)) delete lv.imgs[id];
+  if (o.fin != null) lv.fin = num(o.fin, 4, 25000, null);
   return lv;
 }
 function customDef(lv) {
-  const def = { name: lv.name, blurb: 'Custom level', theme: lv.theme, custom: true, ranges: [], end: 2, hazBase: 0,
+  for (const id in lv.imgs) picImg(id, lv.imgs[id]);
+  const def = { name: lv.name, blurb: 'Custom level', theme: lv.theme, custom: true, bgImg: lv.bg, ranges: [], end: 2, hazBase: 0,
     build(t, h) {
       def.ranges = []; def.hazBase = 0;
       t.flat(16);
@@ -1653,30 +2020,33 @@ function customDef(lv) {
         else if (z.k === 'ball') h.ball({ x: z.x, h: 7.2, len: 5.3, r: 0.75, amp: z.a, phase: z.o });
         else if (z.k === 'crusher') h.crusher({ x: z.x, w: 2.2, hh: 1.4, period: z.p, phase: z.o });
       }
+      for (const o of lv.obj) h.obj(o);
       return lv.fin != null ? clamp(lv.fin, 4, def.end + 6) : def.end;
     } };
   return def;
 }
 function newLevel() {
-  return { v: 1, name: 'My level', theme: 'suburb', fin: null,
+  return { v: 2, name: 'My level', theme: 'suburb', fin: null, bg: null, imgs: {}, obj: [],
     track: [{ k: 'flat', l: 10 }, { k: 'ramp', l: 3, h: 0.9 }, { k: 'gap', l: 5, h: 4, s: 1 }, { k: 'flat', l: 12 }, { k: 'down', l: 8, h: 1.5 }, { k: 'flat', l: 16 }],
     haz: [{ k: 'saw', x: 46, y: 2.3, r: 0.55, a: 1.5, p: 3, o: 0 }] };
 }
-function lvlCode(lv) {
+function lvlCode(lv) {   // share links leave out the player's own pictures: they stay on this device
   const rnd2 = a => a.map(p => { const q = {}; for (const k in p) q[k] = typeof p[k] === 'number' ? r2(p[k]) : p[k]; return q; });
-  const json = JSON.stringify({ v: 1, name: lv.name, theme: lv.theme, track: rnd2(lv.track), haz: rnd2(lv.haz), fin: lv.fin == null ? null : r2(lv.fin) });
+  const obj = lv.obj.filter(o => o.k !== 'pic').map(o => o.k === 'line' ? { k: 'line', pts: o.pts } : rnd2([o])[0]);
+  const json = JSON.stringify({ v: 2, name: lv.name, theme: lv.theme, track: rnd2(lv.track), haz: rnd2(lv.haz), obj, fin: lv.fin == null ? null : r2(lv.fin) });
   let s = ''; for (const b of new TextEncoder().encode(json)) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 function lvlFromCode(c) {
   try {
     c = String(c).trim().replace(/^.*#lvl=/, '');
-    if (!/^[\w-]{8,20000}$/.test(c)) return null;
+    if (!/^[\w-]{8,600000}$/.test(c)) return null;
     const s = atob(c.replace(/-/g, '+').replace(/_/g, '/'));
-    return cleanLevel(JSON.parse(new TextDecoder().decode(Uint8Array.from(s, ch => ch.charCodeAt(0)))));
+    return cleanLevel(JSON.parse(new TextDecoder().decode(Uint8Array.from(s, ch => ch.charCodeAt(0)))), false);
   } catch (e) { return null; }
 }
-function myLevels() { const a = store.get('mine', []); return (Array.isArray(a) ? a : []).map(o => { const lv = cleanLevel(o); if (lv) { lv.id = String(o.id || '').slice(0, 20); lv.at = +o.at || 0; } return lv; }).filter(Boolean); }
+function myLevels() { const a = store.get('mine', []); return (Array.isArray(a) ? a : []).map(o => { const lv = cleanLevel(o, true); if (lv) { lv.id = String(o.id || '').slice(0, 20); lv.at = +o.at || 0; } return lv; }).filter(Boolean); }
+const hasPics = lv => !!lv.bg || lv.obj.some(o => o.k === 'pic');
 
 /* dialogs (in-page, since the game may run where alert/confirm are blocked) */
 function dialog(title, body, actions) {
@@ -1696,10 +2066,10 @@ function guardLeave(next) {   // ask before throwing away unsaved editor changes
 /* opening, testing and leaving the editor */
 function openEditor(lv, id) {
   closeDialog();
-  ED.lvl = cleanLevel(lv) || newLevel(); ED.id = id || null; ED.sel = null; ED.hist = []; ED.histKey = ''; ED.changed = false; ED.testing = false;
+  ED.lvl = cleanLevel(lv, true) || newLevel(); ED.id = id || null; ED.sel = null; ED.hist = []; ED.histKey = ''; ED.changed = false; ED.testing = false; edSetDraw(false);
   state = 'edit'; zoomMul = 0.7; resize(); edRebuild(false); cam.x = 14; cam.y = 1.6;
   for (const s of ['#menu', '#result', '#hud', '#pads', '#keys', '#rotate']) $(s).hidden = true;
-  $('#ed').hidden = false; edPanel(); edSyncBar();
+  $('#ed').hidden = false; edTools(); edPanel(); edSyncBar();
 }
 function edRebuild(keep) {
   const cx = cam.x, cy = cam.y; ED.def = customDef(ED.lvl); CUSTOM = ED.def; buildLevel(-1);
@@ -1707,20 +2077,21 @@ function edRebuild(keep) {
   if (ED.focus != null) { cam.x = ED.focus; cam.y = groundY(ED.focus) + 1.4; ED.focus = null; }
   ED.dirty = false;
 }
+const snapshot = () => JSON.stringify(ED.lvl, (k, v) => k === 'imgs' ? undefined : v);   // pictures are kept out of undo
 function edChange(key) {   // call before changing ED.lvl: keeps an undo snapshot (one per drag or slider gesture)
-  if (!key || key !== ED.histKey) { ED.hist.push(JSON.stringify(ED.lvl)); if (ED.hist.length > 80) ED.hist.shift(); }
+  if (!key || key !== ED.histKey) { ED.hist.push(snapshot()); if (ED.hist.length > 80) ED.hist.shift(); }
   ED.histKey = key || ''; ED.changed = true; ED.dirty = true; $('#edUndo').disabled = false;
 }
-function edUndo() { if (!ED.hist.length) return; ED.lvl = JSON.parse(ED.hist.pop()); ED.sel = null; ED.histKey = ''; ED.changed = true; ED.dirty = true; edPanel(); edSyncBar(); }
+function edUndo() { if (!ED.hist.length) return; const imgs = ED.lvl.imgs; ED.lvl = JSON.parse(ED.hist.pop()); ED.lvl.imgs = imgs; ED.sel = null; ED.histKey = ''; ED.changed = true; ED.dirty = true; edPanel(); edSyncBar(); }
 function edSave() {
-  const list = myLevels(), rec = Object.assign({}, ED.lvl, { id: ED.id || Date.now().toString(36), at: Date.now() });
+  const clean = cleanLevel(ED.lvl, true), list = myLevels(), rec = Object.assign(clean, { id: ED.id || Date.now().toString(36), at: Date.now() });
   const i = list.findIndex(o => o.id === rec.id); if (i >= 0) list[i] = rec; else list.unshift(rec);
-  if (!store.set('mine', list.slice(0, 60))) { toast('Could not save here'); return false; }
+  if (!store.set('mine', list.slice(0, 60))) { toast(hasPics(clean) ? 'Not enough room: use fewer or smaller pictures' : 'Could not save here'); return false; }
   ED.id = rec.id; ED.changed = false; toast('Saved'); return true;
 }
 function edTest() {
-  if (!ED.lvl.track.length) { toast('Add some track first'); return; }
-  ED.cam = { x: cam.x, y: cam.y, z: zoomMul }; playCustom(ED.lvl, true);
+  if (!ED.lvl.track.length && !ED.lvl.obj.length) { toast('Add some track first'); return; }
+  edSetDraw(false); ED.cam = { x: cam.x, y: cam.y, z: zoomMul }; playCustom(ED.lvl, true);
 }
 function playCustom(lv, testing) {
   closeDialog(); ED.testing = !!testing; ED.shared = testing ? null : lv;
@@ -1730,23 +2101,68 @@ function edBack() {
   state = 'edit'; ED.testing = false;
   for (const s of ['#menu', '#result', '#hud', '#pads', '#keys', '#rotate']) $(s).hidden = true;
   zoomMul = ED.cam ? ED.cam.z : 0.7; resize(); edRebuild(false); if (ED.cam) { cam.x = ED.cam.x; cam.y = ED.cam.y; }
-  $('#ed').hidden = false; edPanel(); edSyncBar();
+  $('#ed').hidden = false; edTools(); edPanel(); edSyncBar();
 }
-function edExit() { $('#ed').hidden = true; ED.lvl = null; ED.sel = null; zoomMul = 1; resize(); showMenu(); }
-function edSyncBar() {
-  $('#edName').value = ED.lvl.name; $('#edTheme').value = ED.lvl.theme; $('#edUndo').disabled = !ED.hist.length;
+function edExit() { edSetDraw(false); $('#ed').hidden = true; ED.lvl = null; ED.sel = null; zoomMul = 1; resize(); showMenu(); }
+function edSyncBar() { $('#edName').value = ED.lvl.name; $('#edTheme').value = ED.lvl.theme; $('#edUndo').disabled = !ED.hist.length; }
+
+/* the toolbar: tabs of things to add */
+const TOOLS = {
+  track: [['p:flat', 'Flat'], ['p:up', 'Uphill'], ['p:down', 'Downhill'], ['p:hills', 'Bumps'], ['p:ramp', 'Ramp'], ['p:gap', 'Gap'], ['p:spikepit', 'Spike pit']],
+  hazards: [['o:fspk', 'Spike strip'], ['h:spikes', 'Spikes on track'], ['h:mine', 'Mine'], ['h:saw', 'Saw'], ['h:msaw', 'Moving saw'], ['h:crate', 'Crate'], ['h:ball', 'Wrecking ball'], ['h:crusher', 'Crusher']],
+  weapons: [['o:cannon', 'Cannon'], ['o:spear', 'Spear gun'], ['o:tnt', 'Exploding barrel']],
+  blocks: [['o:box', 'Box'], ['o:plank', 'Plank'], ['o:circle', 'Ball'], ['o:wedge', 'Wedge'], ['o:pad', 'Bouncy pad'], ['o:ice', 'Ice block'], ['o:wall', 'Wall']],
+  pictures: [['d:arrow', 'Arrow sign'], ['d:warn', 'Warning sign'], ['d:skull', 'Skull sign'], ['d:text', 'Text sign'], ['d:tree', 'Tree'], ['d:pine', 'Pine tree'], ['d:rock', 'Rock'], ['d:cone', 'Cone'], ['d:lamp', 'Street lamp'], ['u:pic', 'Your picture…'], ['u:bg', 'Background picture…']],
+  draw: [['x:draw', 'Draw ground']],
+  goal: [['f', 'Finish line']]
+};
+const TAB_NAMES = { track: 'Track', hazards: 'Hazards', weapons: 'Weapons', blocks: 'Blocks', pictures: 'Pictures', draw: 'Draw', goal: 'Finish' };
+function edTools() {
+  $('#edTabs').innerHTML = Object.keys(TOOLS).map(t => `<button class="tab" type="button" role="tab" data-tab="${t}" aria-selected="${t === ED.tab}">${TAB_NAMES[t]}</button>`).join('');
+  $('#edItems').innerHTML = TOOLS[ED.tab].map(([a, l]) => a === 'x:draw'
+    ? `<button class="tb" type="button" data-add="${a}" aria-pressed="${ED.drawMode}">${ED.drawMode ? 'Drawing: on' : 'Draw ground'}</button>`
+    : `<button class="tb" type="button" data-add="${a}">${l === 'Background picture…' && ED.lvl && ED.lvl.bg ? 'Background picture ✓' : l}</button>`).join('') +
+    (ED.tab === 'draw' ? '<span class="tnote">Drag on the screen to draw solid ground you can ride on. Turn drawing off to move around.</span>' : '');
 }
+function edSetDraw(on) { ED.drawMode = on; ED.stroke = null; $('#edHint').textContent = on ? 'Drag to draw ground. Pinch or scroll to zoom.' : 'Drag to look around. Tap anything to change it. Pinch or scroll to zoom.'; if (ED.lvl) edTools(); }
+$('#edTabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; ED.tab = b.dataset.tab; if (ED.tab !== 'draw') edSetDraw(false); edTools(); });
+$('#edItems').addEventListener('wheel', e => { const t = e.currentTarget; if (t.scrollWidth > t.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { t.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+$('#edItems').addEventListener('click', e => {
+  const b = e.target.closest('[data-add]'); if (!b) return; const [t, k] = b.dataset.add.split(':');
+  if (t === 'p') k === 'spikepit' ? edAddPiece('gap', { s: 1 }) : edAddPiece(k);
+  else if (t === 'h') k === 'msaw' ? edAddHaz('saw', { y: 2.3, r: 0.55, a: 1.5, p: 3 }) : edAddHaz(k);
+  else if (t === 'o') {
+    if (k === 'plank') edAddObj('box', { w: 4, h: 0.2 });
+    else if (k === 'pad') edAddObj('box', { w: 2, h: 0.25, m: 'bouncy' });
+    else if (k === 'ice') edAddObj('box', { w: 4, h: 0.4, m: 'ice' });
+    else if (k === 'wall') edAddObj('box', { w: 0.4, h: 4, m: 'stone' });
+    else edAddObj(k);
+  }
+  else if (t === 'd') edAddObj('deco', { d: k, t: k === 'text' ? 'Good luck!' : '' });
+  else if (t === 'u') { if (k === 'bg' && ED.lvl.bg) dialog('Background picture', 'Use a different picture, or go back to the scenery photo?', [{ label: 'Choose another', pri: true, fn: () => edPickFile('bg') }, { label: 'Remove it', fn: () => { edChange(); ED.lvl.bg = null; edTools(); } }, { label: 'Cancel' }]); else edPickFile(k); }
+  else if (t === 'x') edSetDraw(!ED.drawMode);
+  else { edChange(); ED.lvl.fin = r2(clamp(cam.x, 4, trackEnd() + 6)); ED.sel = { t: 'f', i: 0 }; edPanel(); }
+});
 
 /* adding, changing and removing things */
 function edAddPiece(k, extra) {
+  if (ED.lvl.track.length >= LIMIT.pieces) { toast('That is the most track a level can have'); return; }
   edChange(); const p = Object.assign({ k }, PIECES[k].def, extra);
   const i = ED.sel && ED.sel.t === 'p' ? ED.sel.i + 1 : ED.lvl.track.length, x = pieceStart(i);
   shiftAfter(x, pieceLen(p)); ED.lvl.track.splice(i, 0, p);
   ED.sel = { t: 'p', i }; ED.focus = x + pieceLen(p) / 2; edPanel();
 }
 function edAddHaz(k, extra) {
+  if (ED.lvl.haz.length >= LIMIT.haz) { toast('That is the most hazards a level can have'); return; }
   edChange(); const end = trackEnd(), x = r2(clamp(cam.x, 4, Math.max(4, end)));
   ED.lvl.haz.push(Object.assign({ k, x }, HAZ[k].def, extra)); ED.sel = { t: 'h', i: ED.lvl.haz.length - 1 }; edPanel();
+}
+function edAddObj(k, extra) {   // new objects appear in the middle of the view, sitting on the ground
+  if (ED.lvl.obj.length >= LIMIT.obj) { toast('That is the most things a level can have'); return; }
+  edChange(); const o = Object.assign({ k }, JSON.parse(JSON.stringify(OBJ[k].def)), extra), x = r2(cam.x), gy = groundY(x);
+  const hgt = k === 'box' || k === 'wedge' ? o.h : k === 'circle' ? o.r * 2 : k === 'cannon' ? 0.5 : k === 'spear' ? 0.36 : k === 'tnt' ? 0.84 : 0;
+  o.x = x; o.y = r2(k === 'pic' ? gy + 1.6 : gy + hgt / 2 + (hgt ? 0.01 : 0));
+  ED.lvl.obj.push(o); ED.sel = { t: 'o', i: ED.lvl.obj.length - 1 }; edPanel();
 }
 function edSetPiece(i, k, v) {
   const p = ED.lvl.track[i];
@@ -1756,48 +2172,69 @@ function edSetPiece(i, k, v) {
 function edDelete() {
   const s = ED.sel; if (!s || s.t === 'f') return; edChange();
   if (s.t === 'p') { const p = ED.lvl.track[s.i], end = pieceStart(s.i) + pieceLen(p); ED.lvl.track.splice(s.i, 1); shiftAfter(end, -pieceLen(p)); }
-  else ED.lvl.haz.splice(s.i, 1);
+  else if (s.t === 'h') ED.lvl.haz.splice(s.i, 1);
+  else ED.lvl.obj.splice(s.i, 1);
   ED.sel = null; edPanel();
 }
-function selTitle() {
-  const s = ED.sel; if (!s) return ''; if (s.t === 'f') return 'Finish line';
-  if (s.t === 'p') { const p = ED.lvl.track[s.i]; return p ? (p.k === 'gap' && p.s ? 'Spike pit' : PIECES[p.k].label) : ''; }
-  const z = ED.lvl.haz[s.i]; return z ? (z.k === 'saw' && z.a ? 'Moving saw' : HAZ[z.k].label) : '';
+function edCopy() {
+  const s = ED.sel; if (!s || (s.t !== 'h' && s.t !== 'o')) return; edChange();
+  if (s.t === 'h') { const z = JSON.parse(JSON.stringify(ED.lvl.haz[s.i])); z.x = r2(z.x + 2); ED.lvl.haz.push(z); ED.sel = { t: 'h', i: ED.lvl.haz.length - 1 }; }
+  else { const o = JSON.parse(JSON.stringify(ED.lvl.obj[s.i])); if (o.k === 'line') for (const p of o.pts) p[0] = r2(p[0] + 2); else o.x = r2(o.x + 1.5); ED.lvl.obj.push(o); ED.sel = { t: 'o', i: ED.lvl.obj.length - 1 }; }
+  edPanel();
 }
+function selItem() { const s = ED.sel; return !s ? null : s.t === 'p' ? ED.lvl.track[s.i] : s.t === 'h' ? ED.lvl.haz[s.i] : s.t === 'o' ? ED.lvl.obj[s.i] : null; }
+function selTitle() {
+  const s = ED.sel, it = selItem(); if (!s) return ''; if (s.t === 'f') return 'Finish line'; if (!it) return '';
+  if (s.t === 'p') return it.k === 'gap' && it.s ? 'Spike pit' : PIECES[it.k].label;
+  if (s.t === 'h') return it.k === 'saw' && it.a ? 'Moving saw' : HAZ[it.k].label;
+  return it.k === 'deco' ? DECO[it.d].label : it.k === 'box' && it.m === 'bouncy' ? 'Bouncy pad' : OBJ[it.k].label;
+}
+function selProps() { const s = ED.sel, it = selItem(); return !it ? [] : s.t === 'p' ? PIECES[it.k].props : s.t === 'h' ? HAZ[it.k].props : OBJ[it.k].props; }
 const fmtv = (v, st) => st >= 1 ? String(Math.round(v)) : st >= 0.1 ? v.toFixed(1) : v.toFixed(2);
+const chip = (act, v, label, on) => `<button class="chip" type="button" data-act="${act}" data-v="${v}" aria-pressed="${on}">${label}</button>`;
 function edPanel() {
-  const P = $('#edPanel'), s = ED.sel;
-  $('#edHint').hidden = !!s; P.hidden = !s; if (!s) return;
-  let title = selTitle(), props = [], obj = null, extra = '';
-  if (s.t === 'p') { obj = ED.lvl.track[s.i]; if (!obj) { ED.sel = null; return edPanel(); } const D = PIECES[obj.k]; props = D.props;
-    if (D.spikes) extra = `<button class="eb" data-act="spikes" aria-pressed="${!!obj.s}">Spikes: ${obj.s ? 'On' : 'Off'}</button>`; }
-  else if (s.t === 'h') { obj = ED.lvl.haz[s.i]; if (!obj) { ED.sel = null; return edPanel(); } props = HAZ[obj.k].props; }
-  else { extra = '<span class="pnote">Drag the flag to move it.</span><button class="eb" data-act="finEnd">Put it at the end</button>'; }
-  P.innerHTML = `<div class="ph"><h3>${title}</h3><button class="eb x" data-act="close" aria-label="Close">×</button></div>` +
-    props.map(([k, lab, a, b, st, u]) => `<label class="prop"><span>${lab}</span><output>${fmtv(obj[k], st)}${u}</output><input type="range" min="${a}" max="${b}" step="${st}" value="${obj[k]}" data-k="${k}"></label>`).join('') +
-    `<div class="prow">${extra}${s.t !== 'f' ? '<button class="eb del" data-act="del">Delete</button>' : ''}</div>`;
+  const P = $('#edPanel'), s = ED.sel, it = selItem();
+  if (s && s.t !== 'f' && !it) ED.sel = null;
+  $('#edHint').hidden = !!ED.sel; P.hidden = !ED.sel; if (!ED.sel) return;
+  let extra = '', note = '';
+  if (s.t === 'p' && PIECES[it.k].spikes) extra += `<button class="eb" type="button" data-act="spikes" aria-pressed="${!!it.s}">Spikes: ${it.s ? 'On' : 'Off'}</button>`;
+  if (s.t === 'f') { note = 'Drag the flag to move it.'; extra += '<button class="eb" type="button" data-act="finEnd">Put it at the end</button>'; }
+  if (s.t === 'o') {
+    if (it.k === 'line') note = 'Solid ground you drew. Drag it to move it.';
+    if (it.k === 'tnt') note = 'Blows up when anything hits it.';
+    if ('m' in it) extra += `<div class="chips">${Object.keys(MATS).map(m => chip('mat', m, MATS[m].label, it.m === m)).join('')}</div>`;
+    if ('f' in it) extra += `<button class="eb" type="button" data-act="fix" aria-pressed="${!!it.f}">${it.f ? 'Fixed in place' : 'Loose: it falls'}</button>`;
+    if ('fl' in it && it.d !== 'text') extra += `<button class="eb" type="button" data-act="flip" aria-pressed="${!!it.fl}">Flip</button>`;
+    if ('ly' in it) extra += `<div class="chips">${[['0', 'Behind ground'], ['1', 'Normal'], ['2', 'In front']].map(([v, l]) => chip('ly', v, l, String(it.ly) === v)).join('')}</div>`;
+  }
+  const text = s.t === 'o' && it.k === 'deco' && it.d === 'text' ? `<label class="prop"><span>Text</span><input class="txt" data-txt="1" maxlength="24" value="${esc(it.t)}" autocomplete="off"></label>` : '';
+  P.innerHTML = `<div class="ph"><h3>${selTitle()}</h3><button class="eb x" type="button" data-act="close" aria-label="Close">×</button></div>` + text +
+    selProps().map(([k, lab, a, b, st, u]) => `<label class="prop"><span>${lab}</span><output>${fmtv(it[k], st)}${u}</output><input type="range" min="${a}" max="${b}" step="${st}" value="${it[k]}" data-k="${k}"></label>`).join('') +
+    (note ? `<p class="pnote">${note}</p>` : '') +
+    `<div class="prow">${extra}${s.t === 'h' || s.t === 'o' ? '<button class="eb" type="button" data-act="copy">Copy</button>' : ''}${s.t !== 'f' ? '<button class="eb del" type="button" data-act="del">Delete</button>' : ''}</div>`;
 }
 $('#edPanel').addEventListener('input', e => {
-  const inp = e.target, k = inp.dataset && inp.dataset.k, s = ED.sel; if (!k || !s) return;
+  const inp = e.target, s = ED.sel, it = selItem(); if (!s || !it) return;
+  if (inp.dataset.txt) { edChange('txt' + s.i); it.t = inp.value.slice(0, 24); return; }
+  const k = inp.dataset.k; if (!k) return;
   const v = +inp.value; edChange(s.t + s.i + ':' + k);
-  if (s.t === 'p') edSetPiece(s.i, k, v); else ED.lvl.haz[s.i][k] = v;
-  const D = s.t === 'p' ? PIECES[ED.lvl.track[s.i].k] : HAZ[ED.lvl.haz[s.i].k], pr = D.props.find(q => q[0] === k);
-  inp.previousElementSibling.textContent = fmtv(v, pr[4]) + pr[5];
+  if (s.t === 'p') edSetPiece(s.i, k, v); else it[k] = v;
+  const pr = selProps().find(q => q[0] === k); inp.previousElementSibling.textContent = fmtv(v, pr[4]) + pr[5];
 });
 $('#edPanel').addEventListener('change', () => { ED.histKey = ''; const h = $('#edPanel h3'); if (h) h.textContent = selTitle(); });
 $('#edPanel').addEventListener('click', e => {
-  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, s = ED.sel;
-  if (a === 'close') { ED.sel = null; edPanel(); }
-  else if (a === 'del') edDelete();
-  else if (a === 'spikes') { edChange(); const p = ED.lvl.track[s.i]; p.s = p.s ? 0 : 1; edPanel(); }
-  else if (a === 'finEnd') { edChange(); ED.lvl.fin = null; edPanel(); }
-});
-$('#edTools').addEventListener('wheel', e => { const t = e.currentTarget; if (t.scrollWidth > t.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { t.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-$('#edTools').addEventListener('click', e => {
-  const b = e.target.closest('[data-add]'); if (!b) return; const [t, k] = b.dataset.add.split(':');
-  if (t === 'p') k === 'spikepit' ? edAddPiece('gap', { s: 1 }) : edAddPiece(k);
-  else if (t === 'h') k === 'msaw' ? edAddHaz('saw', { y: 2.3, r: 0.55, a: 1.5, p: 3 }) : edAddHaz(k);
-  else { edChange(); ED.lvl.fin = r2(clamp(cam.x, 4, trackEnd() + 6)); ED.sel = { t: 'f', i: 0 }; edPanel(); }
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, s = ED.sel, it = selItem();
+  if (a === 'close') { ED.sel = null; edPanel(); return; }
+  if (a === 'del') return edDelete();
+  if (a === 'copy') return edCopy();
+  edChange();
+  if (a === 'spikes') it.s = it.s ? 0 : 1;
+  else if (a === 'finEnd') ED.lvl.fin = null;
+  else if (a === 'mat') it.m = b.dataset.v;
+  else if (a === 'fix') it.f = it.f ? 0 : 1;
+  else if (a === 'flip') it.fl = it.fl ? 0 : 1;
+  else if (a === 'ly') it.ly = +b.dataset.v;
+  edPanel();
 });
 $('#edTheme').innerHTML = Object.keys(THEMES).map(k => `<option value="${k}">${THEME_NAMES[k] || k}</option>`).join('');
 $('#edTheme').addEventListener('change', e => { edChange(); ED.lvl.theme = e.target.value; });
@@ -1809,13 +2246,33 @@ $('#edMine').addEventListener('click', showMine);
 $('#edShare').addEventListener('click', showShare);
 $('#edMenu').addEventListener('click', () => guardLeave(edExit));
 
+/* the player's own pictures: shrunk on the phone, kept inside the saved level (not in share links) */
+function edPickFile(kind) { ED.fileFor = kind; const f = $('#edFile'); f.value = ''; f.click(); }
+$('#edFile').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0], kind = ED.fileFor; if (!file || state !== 'edit') return;
+  if (!/^image\//.test(file.type)) { toast('That is not a picture'); return; }
+  try {
+    const url = URL.createObjectURL(file), im = new Image(); im.src = url; await im.decode();
+    const max = kind === 'bg' ? 2048 : 720, sc = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * sc)); c.height = Math.max(1, Math.round(im.naturalHeight * sc));
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    let data = c.toDataURL('image/webp', 0.82); if (!data.startsWith('data:image/webp')) data = kind === 'bg' ? c.toDataURL('image/jpeg', 0.82) : c.toDataURL('image/png');
+    const total = Object.values(ED.lvl.imgs).reduce((n, d) => n + d.length, 0) + data.length;
+    if (total > LIMIT.imgBytes) { toast('Too many pictures in this level'); return; }
+    const id = 'i' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+    ED.lvl.imgs[id] = data; picImg(id, data);
+    if (kind === 'bg') { edChange(); ED.lvl.bg = id; edTools(); toast('Background picture set'); }
+    else edAddObj('pic', { i: id, s: r2(clamp(4 * c.width / Math.max(c.width, c.height), 1, 4)) });
+  } catch (err) { toast('Could not open that picture'); }
+});
+
 /* My levels, sharing and shared links */
 function showMine() {
   const list = myLevels(), wrap = el('div', 'mine');
   if (!list.length) wrap.append(el('p', '', 'No saved levels yet. Make one in the Level Maker and press Save to keep it here.'));
   for (const lv of list) {
     const row = el('div', 'myl'), info = el('div', 'mi'), acts = el('div', 'ma');
-    info.append(el('b', 'nm', lv.name), el('span', 'ms', (THEME_NAMES[lv.theme] || '') + ' · ' + lv.track.length + ' pieces · ' + lv.haz.length + ' hazards'));
+    info.append(el('b', 'nm', lv.name), el('span', 'ms', (THEME_NAMES[lv.theme] || '') + ' · ' + lv.track.length + ' pieces · ' + (lv.haz.length + lv.obj.length) + ' things'));
     const del = btn('Delete', () => {
       if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Sure?'; return; }
       store.set('mine', myLevels().filter(o => o.id !== lv.id)); if (ED.id === lv.id) ED.id = null; row.remove(); renderLevels();
@@ -1834,10 +2291,11 @@ function copyText(s, inp) {
   try { navigator.clipboard.writeText(s).then(() => toast('Link copied'), fb); } catch (e) { fb(); }
 }
 function showShare() {
-  if (!ED.lvl.track.length) { toast('Add some track first'); return; }
+  if (!ED.lvl.track.length && !ED.lvl.obj.length) { toast('Add some track first'); return; }
   const link = location.href.split('#')[0] + '#lvl=' + lvlCode(ED.lvl), wrap = el('div', 'share'), inp = el('input', 'txt');
   inp.readOnly = true; inp.value = link; inp.setAttribute('aria-label', 'Link to your level');
   wrap.append(el('p', '', 'Anyone with this link can play your level and open it in their own Level Maker.'), inp);
+  if (hasPics(ED.lvl)) wrap.append(el('p', 'pnote', 'Your own pictures stay on this device. Everything else is in the link.'));
   const acts = [{ label: 'Copy link', pri: true, keep: true, fn: () => copyText(link, inp) }];
   if (navigator.share) acts.push({ label: 'Share…', keep: true, fn: () => navigator.share({ title: ED.lvl.name + ' · Scooter Mayhem', url: link }).catch(() => {}) });
   acts.push({ label: 'Close' });
@@ -1851,7 +2309,7 @@ function checkLink() {
 }
 addEventListener('hashchange', checkLink);
 
-/* the canvas in the editor: tap to select, drag to move things or look around, pinch or scroll to zoom */
+/* the canvas in the editor: tap to select, drag to move things or look around, pinch or scroll to zoom, draw */
 const toWorld = (sx, sy) => ({ x: cam.x + (sx - W / 2) / cam.z, y: cam.y - (sy - H * 0.6) / cam.z });
 const toScreen = (x, y) => ({ x: W / 2 + (x - cam.x) * cam.z, y: H * 0.6 - (y - cam.y) * cam.z });
 function hazAnchor(z, i) {
@@ -1862,8 +2320,27 @@ function hazAnchor(z, i) {
   if (z.k === 'spikes') return { x: z.x, y: gy + 0.25, r: Math.max(0.4, z.w / 2) };
   return { x: z.x, y: gy + 0.1, r: 0.35 };
 }
-function hitTest(sx, sy) {
-  let best = null, bd = 1e9;
+function objBox(o) {   // local extents [x0, x1, y0, y1] and whether they turn with the object's angle
+  if (o.k === 'box' || o.k === 'wedge') return [-o.w / 2, o.w / 2, -o.h / 2, o.h / 2, true];
+  if (o.k === 'circle') return [-o.r, o.r, -o.r, o.r, false];
+  if (o.k === 'cannon') return [-0.6, 0.6, -0.3, 0.6, false];
+  if (o.k === 'spear') return [-0.45, 0.45, -0.25, 0.5, false];
+  if (o.k === 'tnt') return [-0.3, 0.3, -0.42, 0.42, true];
+  if (o.k === 'fspk') return [-o.w / 2 - 0.1, o.w / 2 + 0.1, -0.1, 0.6, true];
+  if (o.k === 'deco') { const N = DECO[o.d]; return [-N.w / 2 * o.s, N.w / 2 * o.s, 0, N.h * o.s, true]; }
+  const [w, h] = picSize(o); return [-w / 2, w / 2, -h / 2, h / 2, true];
+}
+function segDist(px, py, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy || 1, t = clamp(((px - a[0]) * dx + (py - a[1]) * dy) / l, 0, 1); return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy); }
+function objDist(o, wx, wy) {   // 0 inside, else the distance in metres to the object's outline
+  if (o.k === 'line') { let d = Infinity; for (let i = 1; i < o.pts.length; i++) d = Math.min(d, segDist(wx, wy, o.pts[i - 1], o.pts[i])); return Math.max(0, d - 0.15); }
+  const [x0, x1, y0, y1, rot] = objBox(o), a = rot ? -(o.a || 0) * D2R : 0, dx = wx - o.x, dy = wy - o.y;
+  const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
+  return Math.hypot(Math.max(x0 - lx, 0, lx - x1), Math.max(y0 - ly, 0, ly - y1));
+}
+function hitTest(sx, sy) {   // the closest thing under the finger; big pictures and things behind the ground lose ties
+  let best = null, bd = 1e9; const w = toWorld(sx, sy), tol = 14 / cam.z;
+  ED.lvl.obj.forEach((o, i) => { const d = objDist(o, w.x, w.y); if (d > tol) return;
+    const score = d * cam.z + (o.k === 'pic' || o.k === 'deco' ? 10 : 0) + (o.ly === 0 ? 10 : 0) + (o.k === 'line' ? 4 : 0) - i * 1e-4; if (score < bd) { bd = score; best = { t: 'o', i }; } });
   const test = (t, i, x, y, r) => { const p = toScreen(x, y), d = Math.hypot(p.x - sx, p.y - sy); if (d < Math.max(24, r * cam.z) && d < bd) { bd = d; best = { t, i }; } };
   ED.lvl.haz.forEach((z, i) => { const a = hazAnchor(z, i); test('h', i, a.x, a.y, a.r); });
   test('f', 0, G.finishX + 1.1, groundY(G.finishX) + 3.2, 1.3);
@@ -1874,15 +2351,26 @@ function edTap(sx, sy) {
   if (w.y < groundY(w.x) + 1.5) for (let i = 0; i < R.length; i++) if (w.x >= R[i][0] && w.x < R[i][1]) { sel = { t: 'p', i }; break; }
   ED.sel = sel; edPanel();
 }
+function edEndStroke() {
+  const st = ED.stroke; ED.stroke = null; if (!st || st.length < 2) return;
+  let len = 0; for (let i = 1; i < st.length; i++) len += Math.hypot(st[i][0] - st[i - 1][0], st[i][1] - st[i - 1][1]); if (len < 0.5) return;
+  if (ED.lvl.obj.length >= LIMIT.obj) { toast('That is the most things a level can have'); return; }
+  edChange(); ED.lvl.obj.push({ k: 'line', pts: st.map(p => [r2(p[0]), r2(p[1])]) });
+}
 cv.addEventListener('pointerdown', e => {
   if (state !== 'edit') return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (er) {}
   ED.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ED.ptrs.size === 2) { const [a, b] = [...ED.ptrs.values()]; ED.drag = { mode: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zoomMul, m: toWorld((a.x + b.x) / 2, (a.y + b.y) / 2) }; return; }
+  if (ED.ptrs.size === 2) { ED.stroke = null; const [a, b] = [...ED.ptrs.values()]; ED.drag = { mode: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zoomMul, m: toWorld((a.x + b.x) / 2, (a.y + b.y) / 2) }; return; }
   if (ED.ptrs.size > 2) return;
-  const hit = hitTest(e.clientX, e.clientY), w = toWorld(e.clientX, e.clientY);
+  const w = toWorld(e.clientX, e.clientY);
+  if (ED.drawMode) { ED.drag = { mode: 'draw' }; ED.stroke = [[w.x, w.y]]; return; }
+  const hit = hitTest(e.clientX, e.clientY);
   if (hit) {
-    ED.sel = hit; edPanel(); const z = hit.t === 'h' ? ED.lvl.haz[hit.i] : null;
-    ED.drag = { mode: 'move', hit, sx: e.clientX, sy: e.clientY, ox: (z ? z.x : G.finishX) - w.x, oy: z && z.k === 'saw' ? groundY(z.x) + z.y - w.y : 0, moved: false };
+    ED.sel = hit; edPanel();
+    const z = hit.t === 'h' ? ED.lvl.haz[hit.i] : null, o = hit.t === 'o' ? ED.lvl.obj[hit.i] : null;
+    ED.drag = { mode: 'move', hit, sx: e.clientX, sy: e.clientY, w0: w, moved: false,
+      ox: (z ? z.x : o ? o.x : G.finishX) - w.x, oy: z && z.k === 'saw' ? groundY(z.x) + z.y - w.y : o && o.k !== 'line' ? o.y - w.y : 0,
+      pts: o && o.k === 'line' ? o.pts.map(p => p.slice()) : null };
   } else ED.drag = { mode: 'pan', sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, moved: false };
 });
 cv.addEventListener('pointermove', e => {
@@ -1890,17 +2378,27 @@ cv.addEventListener('pointermove', e => {
   ED.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); const d = ED.drag; if (!d) return;
   if (d.mode === 'pinch') {
     const [a, b] = [...ED.ptrs.values()]; if (!b) return; const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    zoomMul = clamp(d.z0 * Math.hypot(a.x - b.x, a.y - b.y) / d.d0, 0.3, 2.5); resize();
+    zoomMul = clamp(d.z0 * Math.hypot(a.x - b.x, a.y - b.y) / d.d0, 0.15, 2.5); resize();
     cam.x = d.m.x - (mx - W / 2) / cam.z; cam.y = d.m.y + (my - H * 0.6) / cam.z; return;
+  }
+  const w = toWorld(e.clientX, e.clientY);
+  if (d.mode === 'draw') {
+    const st = ED.stroke; if (!st) return; const L = st[st.length - 1];
+    if (Math.hypot(w.x - L[0], w.y - L[1]) >= Math.max(0.25, 10 / cam.z)) { st.push([w.x, w.y]); if (st.length >= LIMIT.pts) { edEndStroke(); ED.stroke = [[w.x, w.y]]; } }
+    return;
   }
   if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return; d.moved = true;
   if (d.mode === 'pan') { cam.x = d.cx - (e.clientX - d.sx) / cam.z; cam.y = d.cy + (e.clientY - d.sy) / cam.z; return; }
-  const w = toWorld(e.clientX, e.clientY), end = trackEnd(); edChange('drag');
+  const end = trackEnd(); edChange('drag');
   if (d.hit.t === 'f') ED.lvl.fin = r2(clamp(w.x + d.ox, 4, end + 6));
-  else { const z = ED.lvl.haz[d.hit.i]; if (!z) return; z.x = r2(clamp(w.x + d.ox, 3, end + 6)); if (z.k === 'saw') z.y = r2(clamp(w.y + d.oy - groundY(z.x), 0.2, 6)); }
+  else if (d.hit.t === 'h') { const z = ED.lvl.haz[d.hit.i]; if (!z) return; z.x = r2(clamp(w.x + d.ox, 3, end + 6)); if (z.k === 'saw') z.y = r2(clamp(w.y + d.oy - groundY(z.x), 0.2, 6)); }
+  else { const o = ED.lvl.obj[d.hit.i]; if (!o) return;
+    if (o.k === 'line') { const dx = w.x - d.w0.x, dy = w.y - d.w0.y; o.pts = d.pts.map(p => [r2(p[0] + dx), r2(p[1] + dy)]); }
+    else { o.x = r2(clamp(w.x + d.ox, -50, 25000)); o.y = r2(clamp(w.y + d.oy, -600, 600)); } }
 });
 function edPtrUp(e) {
   if (!ED.ptrs.delete(e.pointerId) || state !== 'edit') return; const d = ED.drag;
+  if (d && d.mode === 'draw') edEndStroke();
   if (d && d.mode === 'pan' && !d.moved && !ED.ptrs.size) edTap(e.clientX, e.clientY);
   if (d && d.mode === 'move') { ED.histKey = ''; edPanel(); }
   if (!ED.ptrs.size || (d && d.mode === 'pinch')) ED.drag = null;
@@ -1908,10 +2406,16 @@ function edPtrUp(e) {
 cv.addEventListener('pointerup', edPtrUp); cv.addEventListener('pointercancel', edPtrUp);
 cv.addEventListener('wheel', e => {
   if (state !== 'edit') return; e.preventDefault(); const w = toWorld(e.clientX, e.clientY);
-  zoomMul = clamp(zoomMul * Math.exp(-e.deltaY * 0.0015), 0.3, 2.5); resize();
+  zoomMul = clamp(zoomMul * Math.exp(-e.deltaY * 0.0015), 0.15, 2.5); resize();
   cam.x = w.x - (e.clientX - W / 2) / cam.z; cam.y = w.y + (e.clientY - H * 0.6) / cam.z;
 }, { passive: false });
-function drawEditor() {   // drawn in world space over the level: piece edges, the selection, swing paths
+function aimPath(O) {   // where a weapon's shots go (no air drag), for the dashed preview
+  const o = O.o, dx = Math.cos(O.ang), dy = Math.sin(O.ang); let x = O.pv.x + dx * O.len, y = O.pv.y + dy * O.len; const vx = dx * o.v; let vy = dy * o.v;
+  ctx.beginPath(); ctx.moveTo(x, y);
+  for (let i = 0; i < 80; i++) { x += vx * 0.04; vy -= 9.8 * 0.04; y += vy * 0.04; ctx.lineTo(x, y); if (y < groundY(x) - 0.5) break; }
+  ctx.stroke();
+}
+function drawEditor() {   // drawn in world space over the level: piece edges, the selection, paths, the stroke being drawn
   const lw = 1 / cam.z, R = ED.def.ranges, s = ED.sel;
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.strokeStyle = 'rgba(255,210,31,.75)'; ctx.lineWidth = 2 * lw; ctx.beginPath();
@@ -1919,7 +2423,7 @@ function drawEditor() {   // drawn in world space over the level: piece edges, t
   if (R.length) { const e = ED.def.end, y = groundY(e - 0.01); ctx.moveTo(e, y - 0.3); ctx.lineTo(e, y + 0.5); }
   ctx.stroke();
   if (s && s.t === 'p' && R[s.i]) { const [a, b] = R[s.i]; ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 6 * lw; ctx.beginPath();
-    for (let x = a, f = 1; x <= b + 1e-6; x += 0.08, f = 0) { const y = groundY(Math.min(x, b - 0.001)) + 0.04; f ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke(); }
+    for (let x = a, f = 1; x <= b + 1e-6; x += Math.max(0.08, 3 * lw), f = 0) { const y = groundY(Math.min(x, b - 0.001)) + 0.04; f ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } ctx.stroke(); }
   ctx.setLineDash([7 * lw, 6 * lw]);
   ED.lvl.haz.forEach((z, i) => {
     const H = G.haz[ED.def.hazBase + i]; if (!H || H.type !== z.k) return;
@@ -1928,7 +2432,14 @@ function drawEditor() {   // drawn in world space over the level: piece edges, t
     else if (z.k === 'crusher') ctx.strokeRect(z.x - 1.1, H.bot - 0.7, 2.2, 1.4);
     if (s && s.t === 'h' && s.i === i) { const an = hazAnchor(z, i); ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 2.5 * lw; ctx.beginPath(); ctx.arc(an.x, an.y, an.r + 0.2, 0, TAU); ctx.stroke(); }
   });
+  for (const O of G.objs) if (O.k === 'cannon' || O.k === 'spear') { ctx.strokeStyle = 'rgba(255,90,60,.7)'; ctx.lineWidth = 1.5 * lw; aimPath(O); }
+  if (s && s.t === 'o') { const o = ED.lvl.obj[s.i];
+    if (o) { ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 2.5 * lw;
+      if (o.k === 'line') { ctx.beginPath(); o.pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.lineWidth = 5 * lw; ctx.stroke(); }
+      else { const [x0, x1, y0, y1, rot] = objBox(o), pad = 0.12; ctx.save(); ctx.translate(o.x, o.y); if (rot) ctx.rotate((o.a || 0) * D2R); ctx.strokeRect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad); ctx.restore(); } } }
   if (s && s.t === 'f') { const fx = G.finishX; ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 2.5 * lw; ctx.beginPath(); ctx.arc(fx + 1.1, groundY(fx) + 3.2, 1.5, 0, TAU); ctx.stroke(); }
+  ctx.setLineDash([]);
+  if (ED.stroke && ED.stroke.length > 1) { ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 4 * lw; ctx.beginPath(); ED.stroke.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); }
   ctx.restore();
 }
 
@@ -1953,7 +2464,7 @@ function frame(now) {
 }
 resize(); showMenu(); checkLink(); requestAnimationFrame(frame);
 window.__SM = { get world() { return world; }, cam, setZoom(m) { zoomMul = m; resize(); }, start: startLevel, step(n) { for (let i = 0; i < n; i++) physStep(); updateFx(n * DT); camFollow(n * DT); }, IN, get G() { return G; }, menu: showMenu, render, LEVELS, groundY: x => groundY(x),
-  ed: { open: lv => openEditor(lv || newLevel(), null), get lvl() { return ED.lvl; }, get sel() { return ED.sel; }, code: lvlCode, decode: lvlFromCode, newLevel, setCustom: lv => { CUSTOM = customDef(cleanLevel(lv)); }, toScreen: (x, y) => toScreen(x, y), anchor: i => hazAnchor(ED.lvl.haz[i], i) } };
+  ed: { open: lv => openEditor(lv || newLevel(), null), get lvl() { return ED.lvl; }, get sel() { return ED.sel; }, code: lvlCode, decode: lvlFromCode, newLevel, setCustom: lv => { CUSTOM = customDef(cleanLevel(lv, true)); }, toScreen: (x, y) => toScreen(x, y), anchor: i => hazAnchor(ED.lvl.haz[i], i) } };
 }
 </script>
 </body>

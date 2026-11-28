@@ -46,18 +46,28 @@ In the Level Maker: Delete removes the selected thing, Ctrl+Z (⌘Z) undoes, ←
 
 ## Level Maker
 
-Pick **Level Maker** on the menu to build your own level.
+Pick **Level Maker** on the menu to build your own level. The toolbar at the bottom has tabs:
 
-- **Add track** from the toolbar at the bottom: flat, uphill, downhill, bumps, ramp, gap or spike pit. New
-  pieces go after the piece you have selected, or at the end.
-- **Add hazards**: spikes, mines, saws (still or moving), crates, wrecking balls and crushers. They appear in the
-  middle of the screen; drag them where you want them.
-- **Tap** a piece or a hazard to change it with the sliders (length, height, size, speed, timing) or delete it.
-  Drag the finish flag to move the finish line.
-- **Drag** empty space to look around; pinch or scroll to zoom. **Undo** takes back the last change.
-- **Test** plays your level; **Back to editor** returns to it. **Save** keeps it in **My levels** on this device.
-- **Share** gives you a link with the whole level inside it. Anyone who opens it can play your level or open
-  it in their own Level Maker.
+- **Track**: flat, uphill, downhill, bumps, ramp, gap or spike pit. Pieces go after the selected piece, or at
+  the end. Levels can be up to 20 km long.
+- **Hazards**: spike strips you can put anywhere and at any angle (even upside down on a ceiling), spikes on the
+  track, mines, saws (still or moving), crates, wrecking balls and crushers.
+- **Weapons**: cannons and spear guns that fire at the rider (aim, how often, power and timing are up to you),
+  and exploding barrels that go off when anything hits them, setting off barrels next to them.
+- **Blocks**: boxes, planks, balls, wedges (ramps), bouncy pads, ice and walls, at any size and angle. Each can
+  be wood, metal, stone, ice or bouncy, and either fixed in place or loose so it falls and tumbles.
+- **Pictures**: signs (arrow, warning, skull, or your own words on a text sign), trees, rocks, cones and street
+  lamps, behind the ground, normal or in front of the rider. **Your picture…** adds any photo from your phone or
+  computer, and **Background picture…** uses one as the sky instead of the scenery photo.
+- **Draw**: switch drawing on and drag to draw solid ground anywhere: floating platforms, bridges, ramps in the air.
+- **Finish**: move the finish line.
+
+Tap anything to change it with the sliders and buttons, **Copy** it or delete it. Drag things to move them,
+drag empty space to look around, pinch or scroll to zoom. **Undo** takes back the last change.
+
+**Test** plays your level and **Back to editor** returns to it. **Save** keeps it in **My levels** on this
+device. **Share** gives you a link with the whole level inside it; anyone who opens it can play it or open it
+in their own Level Maker. Your own pictures stay on your device and are not part of the link.
 
 ## Working on it
 
@@ -65,12 +75,13 @@ The whole game is `index.html`; the physics engine is [planck.js](https://github
 in `vendor/` and the photos are in `assets/` (rebuild them with `python3 tools/make-assets.py`). `CLAUDE.md` explains how the code is laid out, how the ragdoll and gore work, and how to
 build levels.
 
-To check that every level can still be finished after a change:
+To check that every level can still be finished after a change, and that the Level Maker still works:
 
 ```
 npm install
 npx playwright install chromium
 npm run check
+npm run check:maker
 ```
 
 ## The website

@@ -3,15 +3,16 @@
 A Happy Wheels–style ragdoll game: a jointed 2D human rides an electric scooter through 7 levels of
 spikes, saw blades, mines, wrecking balls and crushers. Limbs can be torn off, there is blood, and
 the run ends when the rider dies or comes off the scooter. Players can also build, save and share their own
-levels in the Level Maker.
+levels in the Level Maker, with blocks, weapons, drawn ground and their own pictures.
 
 ## Layout
 
-- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 1,960 lines). No build step.
+- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 2,470 lines). No build step.
 - `vendor/planck.min.js` — planck.js 1.4.2 (a JavaScript port of Box2D), MIT, see `vendor/LICENSE-planck.txt`.
 - `assets/bg/*.jpg` — one photo panorama strip per theme; `assets/tex/*.jpg` — 512 px photo textures.
   All CC0 from Poly Haven, listed in `assets/CREDITS.md` (about 2.5 MB in total).
 - `tools/level-check.mjs` — headless test that drives the real game and checks every level can be finished.
+- `tools/maker-check.mjs` — headless test of the Level Maker and every kind of free object (`npm run check:maker`).
 - `tools/make-assets.py` — rebuilds `assets/` from the Poly Haven originals (crop, resize, colour grade).
 - Website files: `manifest.webmanifest`, `.nojekyll`, `assets/icon*.{svg,png}`, `assets/apple-touch-icon.png`,
   `assets/social.jpg` (see "Website" below).
@@ -35,6 +36,7 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 | contacts | `onBegin` (mines), `onPostSolve` (impacts, saws, spikes) |
 | gore | `applyHit`, `sawHit`, `impale`, `sever`, `kill`, `explode`, blood `spray`, wounds, splats |
 | simulation | `control()` (motor, lean, assists, pose motors), `physStep()`, `updateFx(dt)` |
+| objects | Level Maker things placed freely: `MATS`, `DECO`, `makeObject`, weapons (`objFire`, `spearHit`), `tntBoom`, `floorY`, `surfAngle`, and their drawing |
 | camera + render | canvas drawing: background, terrain, hazards, scooter, rider (`drawPart`), particles; see "Rendering" below |
 | UI | menu, HUD, result card, keyboard and touch pads |
 | level maker | `PIECES`, `HAZ`, `cleanLevel`, `customDef`, the editor state `ED`, dialogs, My levels, share links, editor pointer handling, `drawEditor` |
@@ -50,7 +52,8 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 - The rider and scooter all use `filterGroupIndex: -1`, so they never collide with each other
   (and loose limbs never hit the scooter). Everything else collides normally.
 - Body `userData.kind` identifies things in contacts: `ground`, `part`, `frame`, `wheel`, `spike`,
-  `mine`, `saw`, `crate`, `ball`, `crusher`.
+  `mine`, `saw`, `crate`, `ball`, `crusher`, and from the Level Maker `block` (blocks and weapon bases),
+  `line` (drawn ground), `shot` (cannonball), `spear`, `tnt`.
 
 ### Scooter
 Frame body (deck + stem, ~10 kg) and two wheels (radius `WR = 0.2`) on `WheelJoint`s (16 Hz suspension).
@@ -116,7 +119,7 @@ scooter is short, so it flips backwards easily without these.
 
 ## Level Maker
 
-- A custom level is plain data: `{ v: 1, name, theme, track: [{ k, l, h, n, s }], haz: [{ k, x, ... }], fin }`.
+- A custom level is plain data: `{ v: 2, name, theme, track: [{ k, l, h, n, s }], haz: [{ k, x, ... }], obj: [...], fin, bg, imgs }`.
   Track pieces (`PIECES`): `flat`, `up`, `down` (`l` length, `h` height), `hills` (`n` bumps), `ramp` (a kicker),
   `gap` (a pit, `s: 1` for spikes). Hazards (`HAZ`): `spikes` (`w`), `mine`, `saw` (`y` height above ground, `r`,
   `a` up/down travel, `p` cycle, `o` phase), `crate` (`n` stack level), `ball` (`a` swing, `o` phase), `crusher`
@@ -126,13 +129,13 @@ scooter is short, so it flips backwards easily without these.
   defaults to the end of the track. `buildLevel(-1)` builds `CUSTOM`; `G.idx === -1` means a custom run.
 - `def.ranges` holds each piece's x range (for tapping) and `def.hazBase` the number of spike-pit hazards that
   come first in `G.haz`, so `G.haz[def.hazBase + i]` is the live hazard for `lv.haz[i]`.
-- Hazards have absolute x positions. Inserting, resizing or deleting a piece shifts every hazard (and the finish)
-  after it (`shiftAfter`), so they stay on the same bit of track.
+- Hazards and objects have absolute positions. Inserting, resizing or deleting a piece shifts every hazard, object
+  and the finish after it (`shiftAfter`), so they stay on the same bit of track.
 - **Untrusted input:** share links (`#lvl=` + base64url JSON) and localStorage go through `cleanLevel()`, which
-  keeps only known piece and hazard kinds (own properties only), clamps every number to its slider range, caps
-  sizes (80 pieces, 1,500 m, 100 hazards) and limits the name to 32 characters. Level names are only ever shown
+  keeps only known piece, hazard and object kinds (own properties only), clamps every number to its slider range,
+  caps sizes (see Limits below), limits the name to 32 characters and sign text to 24. Level names are only ever shown
   with `textContent`, never `innerHTML`.
-- Editor state `ED`: the level being edited, the selection (`{ t: 'p' | 'h' | 'f', i }`), the undo history (JSON
+- Editor state `ED`: the level being edited, the selection (`{ t: 'p' | 'h' | 'o' | 'f', i }`: piece, hazard, object, finish), the toolbar `tab`, `drawMode` and the `stroke` being drawn, the undo history (JSON
   snapshots; `edChange(key)` before every change, one snapshot per drag or slider gesture), `dirty` (rebuild on
   the next frame) and `changed` (unsaved, so leaving asks first via `guardLeave`). `state === 'edit'` stops the
   physics; the loop rebuilds the level when `ED.dirty` and `render()` adds `drawEditor()`.
@@ -140,7 +143,30 @@ scooter is short, so it flips backwards easily without these.
   because native `alert`/`confirm` are blocked in some places the game runs.
 - Test hooks: `__SM.ed` has `open(lv)`, `lvl`, `sel`, `code(lv)`, `decode(code)`, `newLevel()`, `setCustom(lv)`
   (then `start(-1)`), `toScreen(x, y)` and `anchor(i)`. `npm run check` also rides the example level that a new
-  custom level starts from, so keep it finishable.
+  custom level starts from, so keep it finishable. Run `npm run check:maker` after changing the editor or objects.
+
+### Free objects (`lv.obj`, the "objects" section)
+- Kinds (`OBJ` in the editor, `makeObject` in the game): `box`, `circle`, `wedge` (blocks: `w`/`h`/`r`, `a` angle in
+  degrees, `m` material from `MATS`, `f` 1 = static, `fl` mirrors a wedge), `cannon` and `spear` (`a` aim, `p` seconds
+  between shots, `v` speed, `o` timing; a static base of kind `block`), `tnt`, `fspk` (spike strip: `w`, `a`; same
+  `spike` kind as track spikes, so impaling works), `line` (`pts`, a static chain of kind `line`), `deco` (`d` from
+  `DECO`, `s` scale, `a`, `fl`, `ly` layer 0/1/2, `t` text for the text sign) and `pic` (`i` image id, `s` width, `a`, `ly`).
+  Blocks, weapons and tnt have their centre at (x, y); deco has its bottom centre there.
+- Weapons fire on the beat `floor(T / p − o)` and only when the rider is within 45 m. Cannonballs (30 kg) hurt
+  through the normal impact damage (cause `cannon`). Spears weld into the part they hit (`spearHit`, cause `spear`);
+  a spear that hits the ground, drawn ground or a fixed block sticks and becomes a sensor, so it is never a wall.
+- `tnt` goes off when touched by the rider, scooter, a projectile or a moving hazard, or on an impulse over 40;
+  `explode(h, cause)` then sets off other barrels within 3.5 m on the next step.
+- `G.solids` is true when a level has blocks or drawn ground. Only then does `control()` take the slope from the
+  wheel contact normals (`surfAngle`) and the crash check use a downward ray (`floorY`); built-in levels never set
+  it, so their physics is unchanged (keep it that way: `npm run check` numbers must not move).
+- Render layers: `drawDecor(0)` behind the ground, terrain, `drawLines`, `drawDecor(1)`, hazards, `drawObjects`,
+  the rider, particles, `drawDecor(2)`. On dark themes decorations are dimmed with `ctx.filter`.
+- The player's own pictures: uploaded files are shrunk in the browser (backgrounds to 2048 px, stickers to 720 px,
+  WebP where supported) and kept as data URLs in `lv.imgs` (up to 5 MB per level), with `lv.bg` naming the
+  background. `cleanLevel(o, allowImgs)` only accepts `data:image/png|jpeg|webp;base64` from localStorage, never from
+  a link; `lvlCode()` leaves pictures out. Undo snapshots skip `imgs`. If localStorage is full, Save says so.
+- Limits: 500 track pieces, 20 km of track, 300 hazards, 800 objects, 400 points per drawn line.
 
 ## Gore and damage
 
@@ -160,7 +186,7 @@ scooter is short, so it flips backwards easily without these.
 
 `kill(cause)` → dead, result shown 2 s later. Not connected → bailed, result after 2.4 s. Lying on the
 ground for 1.2 s (`crash`) or holding gas without moving for 3.5 s (`stuck`) releases the rider.
-Falling below y = −28 → `fall`. Win when the chest passes `G.finishX`. Death messages are in `CAUSES`.
+Falling 20 m below the terrain → `fall`. Win when the chest passes `G.finishX`. Death messages are in `CAUSES`.
 
 ## Making levels
 

@@ -193,6 +193,10 @@ scooter is short, so it flips backwards easily without these.
   Knocked by a vital hit over 6 m/s, any non-leg hit over 10 m/s (feet and shins land jumps), a sword hit, a saw, or a
   steady shove from a moving scooter or a rider's lance (`P.push` > 12, so a lance never props up a standing person).
   Walking into a still sword or a parked scooter does not count.
+- Footsteps never hurt: a foot weighs 1.1 kg but carries the whole body, so `dv` for feet runs 5–18 on every step and
+  landing. While a walker is up (`down <= 0`), `applyHit` ignores feet and shins touching `FLOOR` things (ground, drawn
+  ground, blocks, crates, bodies, the scooter) unless the pelvis was falling faster than 8 m/s (`P.vy`, a drop of over
+  3 m). `check:maker` walks for 40 s over slopes and bumps and expects no blood at all.
 - Swords (`giveSword`): a dynamic body welded to the near hand, blade 1 m. Riding, it points forward like a lance;
   on foot it is held raised (ready), and HIT plays an overhead chop (wind up 0.15 s, strike to level at chest height;
   the tip passes 1.1–1.6 m in front at ~13 m/s). `onPostSolve` queues `swordHit` when the relative speed is over

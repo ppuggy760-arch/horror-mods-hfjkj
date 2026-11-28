@@ -344,6 +344,15 @@ console.log('\nPeople and sandbox');
   const evil = await p.evaluate(() => { const S = window.__SM; const lv = S.ed.newLevel(); lv.obj = [{ k: 'npc', x: 10, y: 0, u: 99, b: '__proto__', w: 'yes', dir: 5 }].concat(Array.from({ length: 80 }, (_, i) => ({ k: 'npc', x: 12 + i, y: 0 })));
     const d = S.ed.decode(S.ed.code(lv)); return { first: d.obj[0], n: d.obj.length }; });
   ok(evil.first.u === 5 && evil.first.b === 'stand' && evil.first.w === 1 && evil.first.dir === -1 && evil.n === 40, 'person data cleaned and capped at 40: ' + JSON.stringify(evil));
+
+  // walking and jumping over slopes and bumps never hurts (a fresh page, so nothing above gets in the way)
+  const q = await ctx.newPage(); q.on('pageerror', e => errs.push(e.message));
+  await q.goto(URL); await q.waitForFunction(() => window.__SM && window.__SM.LEVELS); await q.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const walk = await q.evaluate(() => { const S = window.__SM; let blood = 0; S.pp.sandbox({ map: 'L0', foot: true, sword: false, people: 0 });
+    S.ed.setCustom({ name: 'walk', theme: 'suburb', haz: [], obj: [], track: [{ k: 'flat', l: 16 }, { k: 'up', l: 16, h: 2.5 }, { k: 'hills', l: 24, h: 0.6, n: 3 }, { k: 'down', l: 16, h: 2.5 }] }); S.start(-1);
+    for (const k of ['fwd', 'back']) { S.IN[k] = 1; for (let i = 0; i < 2400; i++) { S.IN.gas = i % 240 < 3 ? 1 : 0; const b0 = S.G.blood.length; S.step(1); blood += Math.max(0, S.G.blood.length - b0); } S.IN[k] = 0; }
+    const M = S.G; return { walker: M.me.kind === 'walker', blood, wounds: M.partList.reduce((n, q) => n + q.wounds.length, 0), hurt: M.partList.filter(q => q.hp < q.maxhp).length, cut: M.joints.filter(J => !J.alive).length }; });
+  ok(walk.walker && walk.blood === 0 && walk.wounds === 0 && walk.hurt === 0 && walk.cut === 0, '40 s of walking and jumping on slopes and bumps does no harm: ' + JSON.stringify(walk));
   await ctx.close();
 }
 

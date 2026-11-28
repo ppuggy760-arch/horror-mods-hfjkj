@@ -737,6 +737,7 @@ function walkerControl(P, it) {
   P.push = (P.push || 0) * 0.9; if (P.push > 12) { P.push = 0; knock(P, rnd(1.2, 2)); return; }   // shoved by a scooter or a sword tip: over they go
   P.rise = Math.min(1, P.rise + DT / 1.3);
   const pel = P.parts.pelvis.body, ch = P.parts.chest.body, k = P.rise * P.rise, pp = pel.getPosition(), v = pel.getLinearVelocity();
+  P.vy = v.y;   // before the step: applyHit tells a footstep from a real fall by it
   const h = pp.y - floorY(pp.x, pp.y), onG = h < P.h0 + 0.35; P.onG = onG;
   // stay upright: torques on pelvis and chest, and a spring under the pelvis while the feet are near the floor
   const e1 = wrapA(pel.getAngle() - P.a0p), e2 = wrapA(ch.getAngle() - P.a0c);
@@ -969,9 +970,11 @@ function addWound(p, pt, big) {
 function sparks(x, y, n) { for (let i = 0; i < n; i++) G.fx.push({ type: 'spark', x, y, vx: rnd(-5, 5), vy: rnd(0, 6), life: rnd(0.2, 0.45), max: 0.45, r: 0.02 }); }
 function velAt(p, pt) { const v = p.body.getLinearVelocityFromWorldPoint(V(pt.x, pt.y)); return v; }
 
+const FLOOR = { ground: 1, line: 1, block: 1, crate: 1, part: 1, frame: 1, wheel: 1 };   // things people stand and walk on
 function applyHit(p, dv, pt, src) {
   if (G.won || p.gone) return;
   const v = velAt(p, pt), who = p.who || G.me;
+  if (who.kind === 'walker' && who.down <= 0 && (p.type === 'foot' || p.type === 'shin') && FLOOR[src] && (who.vy || 0) > -8) return;   // footsteps and landings don't hurt; a fall from over 3 m does
   if (who === G.me && !G.dead && !G.bailed && src !== 'spike' && ((p.vital && dv > 4.5) || ((p.type === 'ua' || p.type === 'th') && dv > 9))) { for (const a of G.att) releaseAtt(a); }
   if (who.kind === 'walker' && src !== 'spike' && ((p.vital && dv > 6) || (dv > 10 && p.type !== 'foot' && p.type !== 'shin') || dv > 24)) knock(who, rnd(1.5, 2.6));
   if (dv > p.tough * 0.55) spray(pt.x, pt.y, Math.min(36, Math.round((dv - p.tough * 0.55) * 3)), v.x * 0.3, v.y * 0.3, 2.5 + dv * 0.15, 1.5);

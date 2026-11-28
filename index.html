@@ -2282,6 +2282,18 @@ document.querySelectorAll('.pad').forEach(b => {
   b.addEventListener('contextmenu', e => e.preventDefault());
 });
 addEventListener('touchstart', () => { if (state === 'play') $('#pads').hidden = false; }, { passive: true });
+/* No page zoom on phones. iPhone Safari ignores user-scalable=no, so two thumbs moving on the pads count as a
+   pinch and a quick double tap zooms in. Block both here, but only while the page is at normal size: if it is
+   zoomed in anyway, pinching still works so the player can zoom back out. */
+const zoomedIn = () => !!window.visualViewport && visualViewport.scale > 1.01;
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => { if (!zoomedIn()) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !zoomedIn()) e.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => {   // a second tap within 350 ms: no double-tap zoom, but still a tap
+  const t = e.timeStamp, quick = t - lastTouchEnd < 350; lastTouchEnd = t;
+  if (!quick || zoomedIn() || !(e.target instanceof Element) || e.target.closest('input, textarea, select')) return;
+  e.preventDefault(); const b = e.target.closest('button, a[href]'); if (b && !b.disabled) b.click();
+}, { passive: false });
 addEventListener('resize', resize);
 
 /* ---------------- level maker ---------------- */

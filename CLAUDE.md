@@ -296,6 +296,10 @@ moving hazards. A level that fails `geometry` cannot be finished by anyone.
   game still runs by opening the file.
 - Mobile first: touch pads are the main controls, the canvas is capped at 2× device pixel ratio, and
   layouts must work from a 360 px wide portrait phone up to desktop.
+- No page zoom: iPhone Safari ignores `user-scalable=no`, so the UI section blocks `gesturestart` and multi-finger
+  `touchmove` (two thumbs on the pads read as a pinch) and turns a second tap within 350 ms into a plain `click()`
+  instead of a double-tap zoom. All of it stands down while `visualViewport.scale > 1`, so a zoomed page can still
+  be pinched back out. The editor's own pinch zoom uses pointer events and is unaffected.
 - Colours: asphalt `#14161b`, hazard yellow `#ffd21f`, blood red `#d3121f`; fonts Bungee and Rubik.
 - New photos must be CC0 or similarly free (Poly Haven is the source so far). Add them to
   `tools/make-assets.py` and `assets/CREDITS.md`, keep backgrounds around 250 KB and textures 512 px.

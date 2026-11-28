@@ -10,6 +10,9 @@ Each level is set in front of a real 360° photo panorama, with photo-textured g
 The rider is a detailed, shaded stunt rider (helmet, stubble, tee, denim shorts, trainers) on a
 modern e-scooter with a working headlight.
 
+There is also a **Sandbox**: no finish line, ride or walk around any map, get on and off the scooter, add
+people and fight them with a sword. And a **Level Maker** to build, save and share your own levels.
+
 It runs in any modern browser, on phones and computers. Nothing to install.
 
 ## Play
@@ -31,6 +34,19 @@ http://localhost:8080.
 
 Hold a lean button in the air to flip. Blood and gore can be switched off on the menu.
 
+In the Sandbox, on foot:
+
+| | Phone | Keyboard |
+|---|---|---|
+| Walk | the two arrow pads | ← → or A D |
+| Jump | JUMP pad | ↑ or W |
+| Hit (swing the sword, or punch) | HIT pad | F, Space or ↓ |
+| Get on or off the scooter | the person button (top right) | E |
+| Add a person | the person-plus button | P |
+| Sword on or off | the sword button | Q |
+
+On the scooter in the Sandbox the controls are the usual ones; the sword is held out in front like a lance.
+
 In the Level Maker: Delete removes the selected thing, Ctrl+Z (⌘Z) undoes, ← → look around, Esc deselects.
 
 ## Levels
@@ -44,6 +60,20 @@ In the Level Maker: Delete removes the selected thing, Ctrl+Z (⌘Z) undoes, ←
 7. **Dead of Night** — harder than The Gauntlet: tighter timing, double mine hops, two crushers, two wrecking
    balls and a 10 m drop over three saws, in a rocky desert under the Milky Way
 
+## Sandbox
+
+Pick **Sandbox** on the menu, then a map (any of the 7 levels or one of your own), whether to start on the
+scooter or on foot, with or without a sword, and how many people. There is no finish line and no timer:
+
+- Get off the scooter and walk, jump and swing your sword. Get on again next to your scooter, or from anywhere:
+  if it is far away (even at the bottom of a spike pit), it comes to you.
+- People stand around, wander, run away from you or come at you, some with swords. A good hit knocks them
+  down (they get up again if they still have their legs); a hard one takes something off.
+- Ride into people with your sword out like a lance, or just run them over. The counter at the top counts the
+  people you have knocked out for good.
+- Fall off and you get up on foot. Die and you come back nearby; your old body stays where it fell.
+- People you place in your own levels (the **People** tab in the Level Maker) are there too.
+
 ## Level Maker
 
 Pick **Level Maker** on the menu to build your own level. The toolbar at the bottom has tabs:
@@ -54,6 +84,9 @@ Pick **Level Maker** on the menu to build your own level. The toolbar at the bot
   track, mines, saws (still or moving), crates, wrecking balls and crushers.
 - **Weapons**: cannons and spear guns that fire at the rider (aim, how often, power and timing are up to you),
   and exploding barrels that go off when anything hits them, setting off barrels next to them.
+- **People**: a person, a sword fighter, a wanderer and a scaredy cat. Pick each one's clothes, what they do
+  (stand still, wander, chase you, run away), whether they have a sword and which way they face.
+  **Try it in sandbox** plays your level with no finish line, so you can roam around and meet them.
 - **Blocks**: boxes, planks, balls, wedges (ramps), bouncy pads, ice and walls, at any size and angle. Each can
   be wood, metal, stone, ice or bouncy, and either fixed in place or loose so it falls and tumbles.
 - **Pictures**: signs (arrow, warning, skull, or your own words on a text sign), trees, rocks, cones and street
@@ -75,7 +108,7 @@ The whole game is `index.html`; the physics engine is [planck.js](https://github
 in `vendor/` and the photos are in `assets/` (rebuild them with `python3 tools/make-assets.py`). `CLAUDE.md` explains how the code is laid out, how the ragdoll and gore work, and how to
 build levels.
 
-To check that every level can still be finished after a change, and that the Level Maker still works:
+To check that every level can still be finished after a change, and that the Level Maker and Sandbox still work:
 
 ```
 npm install

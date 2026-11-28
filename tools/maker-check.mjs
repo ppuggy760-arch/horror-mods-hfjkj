@@ -1,8 +1,9 @@
-// Level Maker check for Scooter Mayhem: plays custom levels with every kind of object, then drives the
+// Level Maker and sandbox check for Scooter Mayhem: plays custom levels with every kind of object, drives the
 // editor like a player would (tabs, placing, dragging, materials, drawing ground, uploading pictures, saving,
-// sharing, test runs) and feeds it hostile level data. Built-in levels are covered by level-check.mjs.
+// sharing, test runs), feeds it hostile level data, then tries sandbox mode: walking, sword fights, riding
+// through people, getting off and on, respawning and the People tab. Built-in levels are covered by level-check.mjs.
 //
-// Usage: npm run check:maker      (about 30 s; needs the same Playwright setup as npm run check)
+// Usage: npm run check:maker      (about a minute; needs the same Playwright setup as npm run check)
 
 import { chromium } from 'playwright';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -109,10 +110,10 @@ console.log('\nThe editor');
   const setCam = (x, y, z) => p.evaluate(([x, y, z]) => { const S = window.__SM; if (z) S.setZoom(z); S.cam.x = x; S.cam.y = y; }, [x, y, z]);
   const slide = (k, v) => p.evaluate(([k, v]) => { const r = document.querySelector(`#edPanel input[data-k="${k}"]`); r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); }, [k, v]);
 
-  ok(await p.locator('#levels .lv').count() === 8, 'menu shows 7 levels + Level Maker');
+  ok(await p.locator('#levels .lv').count() === 9 && await p.locator('#levels .lv.sb').count() === 1, 'menu shows 7 levels, Level Maker and Sandbox');
   await p.locator('#levels .lv.mk').click(); await p.waitForTimeout(300);
   ok(await p.locator('#ed').isVisible() && (await lv()).track.length === 6, 'editor opens with the example level');
-  ok(await p.locator('#edTabs .tab').count() === 7, 'seven tabs: ' + (await p.locator('#edTabs').textContent()));
+  ok(await p.locator('#edTabs .tab').count() === 8, 'eight tabs: ' + (await p.locator('#edTabs').textContent()));
 
   // track pieces still work and shift what comes after
   await add('track', 'p:ramp'); await add('track', 'p:spikepit');
@@ -237,6 +238,112 @@ console.log('\nThe editor');
     const t1 = performance.now(); S.cam.x = 15000; S.render(); return { finish: S.G.finishX.toFixed(0), build: Math.round(t1 - t0), render: Math.round(performance.now() - t1) }; });
   ok(+long.finish > 17000, 'an 18 km level builds and renders: ' + JSON.stringify(long));
 
+  await ctx.close();
+}
+
+console.log('\nPeople and sandbox');
+{
+  const ctx = await b.newContext({ viewport: { width: 960, height: 540 } });
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('native dialog: ' + d.message()); d.dismiss(); });
+  await p.goto(URL); await p.waitForFunction(() => window.__SM && window.__SM.LEVELS); await p.waitForTimeout(300);
+  await p.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const run = (n, inp) => p.evaluate(([n, inp]) => { const S = window.__SM; for (const k in S.IN) S.IN[k] = 0; Object.assign(S.IN, inp || {}); S.step(n); for (const k in S.IN) S.IN[k] = 0; }, [n, inp]);
+  const me = () => p.evaluate(() => { const G = window.__SM.G, m = G.me, pl = G.pelvis.body;
+    return { kind: m.kind, dir: m.dir, down: +m.down.toFixed(2), dead: !!G.dead, x: +pl.getPosition().x.toFixed(2), y: +pl.getPosition().y.toFixed(2), vx: +pl.getLinearVelocity().x.toFixed(2), sword: !!m.sword, att: G.att.filter(a => a.alive).length, n: G.people.length, ko: G.kills, over: !!G.over }; });
+  const person = i => p.evaluate(i => { const P = window.__SM.G.people[i]; return { down: P.down, dead: P.dead, cut: P.joints.filter(J => !J.alive).length, x: +P.parts.pelvis.body.getPosition().x.toFixed(1) }; }, i);
+
+  // the menu card and its dialog: start on foot with a sword
+  await p.locator('#levels .lv.sb').click(); await p.waitForTimeout(100);
+  ok(await p.locator('#dlg select option').count() === 7, 'Sandbox dialog lists the 7 maps');
+  await p.locator('#dlg .chip', { hasText: 'Start on foot' }).click(); await p.locator('#dlg .chip', { hasText: 'No people' }).click();
+  await p.locator('#dlgA button', { hasText: 'Play' }).click(); await p.waitForTimeout(100);
+  let s = await me();
+  ok(s.kind === 'walker' && s.sword && s.n === 1 && await p.locator('#sbBtns').isVisible(), 'sandbox starts on foot with a sword: ' + JSON.stringify(s));
+  ok((await p.locator('.pad[data-k="brake"]').textContent()).trim() === 'HIT', 'touch pads say HIT and JUMP on foot');
+
+  // walking
+  let fell = false; for (let i = 0; i < 6; i++) { await run(60); s = await me(); if (s.down > 0 || s.y < 0.8) fell = true; }
+  ok(!fell, 'stands still for 3 s: ' + JSON.stringify(s));
+  await run(480, { fwd: 1 }); s = await me(); ok(s.x > 9 && s.down <= 0 && s.vx > 2, 'walks right: ' + JSON.stringify(s));
+  await run(240, { back: 1 }); s = await me(); ok(s.dir === -1 && s.down <= 0 && s.vx < -2, 'turns round and walks left: ' + JSON.stringify(s));
+  await run(180); const y0 = (await me()).y; let top = y0; await run(2, { gas: 1 }); for (let i = 0; i < 20; i++) { await run(5); top = Math.max(top, (await me()).y); } await run(120); s = await me();
+  ok(top - y0 > 0.4 && s.down <= 0, `jumps ${(top - y0).toFixed(2)} m and lands standing`);
+
+  // a sword chop knocks down someone standing in front
+  const i1 = await p.evaluate(() => { const S = window.__SM, x = S.G.pelvis.body.getPosition().x; S.pp.spawn(x - 1.7, { beh: 'stand', outfit: 2 }); return S.G.people.length - 1; });
+  await run(120); for (let i = 0; i < 6; i++) { await run(6, { brake: 1 }); await run(60); }
+  let o = await person(i1); ok(o.down > 0 || o.dead || o.cut, 'a sword chop knocks a person down: ' + JSON.stringify(o));
+
+  // a sword fighter comes for you
+  await p.keyboard.press('KeyP'); s = await me(); ok(s.n === 3, 'P adds a person');
+  await p.evaluate(() => { const S = window.__SM, x = S.G.pelvis.body.getPosition().x; S.pp.spawn(x + 9, { beh: 'chase', sword: true, outfit: 4 }); });
+  let close = 99, hurt = false; const hp0 = await p.evaluate(() => window.__SM.G.partList.reduce((m, q) => m + q.hp, 0));
+  for (let i = 0; i < 30 && !hurt; i++) { await run(30); const r = await p.evaluate(() => { const G = window.__SM.G, P = G.people[G.people.length - 1]; return { d: Math.abs(P.parts.pelvis.body.getPosition().x - G.pelvis.body.getPosition().x), hp: G.partList.reduce((m, q) => m + q.hp, 0), down: G.me.down, dead: G.dead }; });
+    close = Math.min(close, r.d); hurt = r.hp < hp0 - 10 || r.down > 0 || r.dead; }
+  ok(close < 2.2 && hurt, 'a sword fighter runs up and hits you (closest ' + close.toFixed(2) + ' m)');
+
+  // die and come back: the old body stays
+  await p.evaluate(() => { const S = window.__SM; S.pp.hopOff(); }); const n0 = (await me()).n;
+  await p.evaluate(() => { const G = window.__SM.G; for (const q of G.partList) q.hp = 1; }); for (let i = 0; i < 6 && !(await me()).dead; i++) await run(30, { gas: 1 });
+  await p.evaluate(() => { const G = window.__SM.G; if (!G.dead) G.dead = G.me.dead = true; }); await run(400); s = await me();
+  ok(!s.dead && s.kind === 'walker' && s.n === n0 + 1 && !s.over, 'respawns on foot, the old body stays, no result card: ' + JSON.stringify(s));
+
+  // keys: Q drops the sword, E gets on the scooter (after walking to it)
+  await p.evaluate(() => { for (const P of window.__SM.G.people) if (P.npc) P.beh = 'stand'; }); await run(240);   // the fighter calms down
+  await p.keyboard.press('KeyQ'); ok(!(await me()).sword, 'Q puts the sword away');
+  await p.keyboard.press('KeyQ'); ok((await me()).sword, 'Q gets it back');
+  for (let i = 0; i < 30; i++) { const d = await p.evaluate(() => { const G = window.__SM.G; return G.frame.getPosition().x - G.pelvis.body.getPosition().x; }); if (Math.abs(d) < 1.2) break; await run(20, d > 0 ? { fwd: 1 } : { back: 1 }); }
+  await run(60); await p.keyboard.press('KeyE'); s = await me();
+  ok(s.kind === 'rider' && s.att >= 3 && s.sword, 'E gets back on the scooter, sword in hand: ' + JSON.stringify(s));
+  await p.locator('#bHop').click(); await run(120); s = await me();
+  ok(s.kind === 'walker' && s.down <= 0 && s.y > 0.9, 'the HUD button gets off again, standing: ' + JSON.stringify(s));
+  await run(300, { back: 1 }); await run(120); await p.keyboard.press('KeyE'); s = await me();
+  const fd = await p.evaluate(() => { const G = window.__SM.G; return Math.abs(G.frame.getPosition().x - G.chest.body.getPosition().x); });
+  ok(s.kind === 'rider' && s.att >= 3 && fd < 1, 'far from the scooter, E brings it to you: ' + JSON.stringify(s));
+  await p.keyboard.press('KeyE'); await run(120);
+  await p.locator('#bMenu').click(); await p.waitForTimeout(50);
+  ok(await p.locator('#menu').isVisible() && await p.evaluate(() => !window.__SM.G.sandbox), 'menu button leaves the sandbox');
+  await p.locator('#levels .lv').first().click(); await p.waitForTimeout(50);
+  ok(!(await p.locator('#sbBtns').isVisible()) && (await p.locator('.pad[data-k="gas"]').textContent()).trim() !== 'JUMP', 'a normal level has no sandbox buttons');
+  await p.locator('#bMenu').click();
+
+  // riding with a lance through three people
+  await p.evaluate(() => { const S = window.__SM; S.pp.sandbox({ map: 'L0', foot: false, sword: true, people: 0 }); for (const x of [12, 16, 20]) S.pp.spawn(x, { beh: 'stand' }); });
+  for (let i = 0; i < 24; i++) await run(30, { gas: 1 });
+  const hit = await p.evaluate(() => window.__SM.G.people.slice(1).filter(P => P.down > 0 || P.dead).length); s = await me();
+  ok(hit >= 2 && s.x > 18, `riding with a sword knocks people over (${hit} of 3) and gets through: ` + JSON.stringify(s));
+
+  // a crash in sandbox: you let go, get up and walk
+  await p.evaluate(() => window.__SM.pp.sandbox({ map: 'L1', foot: false, sword: false, people: 0 }));
+  await run(240, { gas: 1, back: 1 }); await run(600); s = await me();
+  ok(!s.dead && s.kind === 'walker' && s.down <= 0 && !s.over, 'after a crash you get up on foot: ' + JSON.stringify(s));
+
+  // the People tab in the Level Maker
+  await p.locator('#bMenu').click(); await p.locator('#levels .lv.mk').click(); await p.waitForTimeout(200);
+  await p.locator('#edTabs [data-tab="people"]').click();
+  ok(await p.locator('#edItems [data-add]').count() === 5, 'People tab: 4 kinds of person and Try it in sandbox');
+  await p.evaluate(() => { const S = window.__SM; S.cam.x = 12; S.cam.y = 1.5; });
+  await p.locator('#edItems [data-add="n:chase"]').click(); await p.waitForTimeout(50);
+  let L = await p.evaluate(() => window.__SM.ed.lvl), np = L.obj[L.obj.length - 1];
+  ok(np.k === 'npc' && np.b === 'chase' && np.w === 1 && Math.abs(np.y - await p.evaluate(x => window.__SM.groundY(x), np.x)) < 0.05, 'Sword fighter placed on the ground: ' + JSON.stringify(np));
+  await p.locator('#edPanel [data-act="outfit"][data-v="3"]').click(); await p.locator('#edPanel [data-act="beh"][data-v="wander"]').click();
+  await p.locator('#edPanel [data-act="nsword"]').click(); await p.locator('#edPanel [data-act="face"]').click();
+  L = await p.evaluate(() => window.__SM.ed.lvl); np = L.obj[L.obj.length - 1];
+  ok(np.u === 3 && np.b === 'wander' && np.w === 0 && np.dir === 1, 'outfit, behaviour, sword and facing change: ' + JSON.stringify(np));
+  await p.locator('#edItems [data-add="n:stand"]').click(); await p.waitForTimeout(50);
+  await p.locator('#edTest').click(); await p.waitForTimeout(80);
+  s = await me(); await run(240); const np2 = await p.evaluate(() => window.__SM.G.people.filter(P => P.npc && P.kind === 'walker' && !P.dead && P.down <= 0).length);
+  ok(s.n === 3 && np2 === 2, 'test run has both people, standing: ' + np2);
+  await p.locator('#bMenu').click(); await p.waitForTimeout(80);
+  await p.locator('#edTabs [data-tab="people"]').click(); await p.locator('#edItems [data-add="s:try"]').click(); await p.waitForTimeout(80);
+  s = await me(); ok(await p.evaluate(() => window.__SM.G.sandbox) && s.n === 3 && s.kind === 'rider', 'Try it in sandbox: the level with its people, on the scooter');
+  await p.locator('#bMenu').click(); await p.waitForTimeout(80);
+  ok(await p.locator('#ed').isVisible(), 'back to the editor');
+  const code = await p.evaluate(() => { const S = window.__SM; return S.ed.decode(S.ed.code(S.ed.lvl)).obj.filter(o => o.k === 'npc').length; });
+  ok(code === 2, 'share links keep people');
+  const evil = await p.evaluate(() => { const S = window.__SM; const lv = S.ed.newLevel(); lv.obj = [{ k: 'npc', x: 10, y: 0, u: 99, b: '__proto__', w: 'yes', dir: 5 }].concat(Array.from({ length: 80 }, (_, i) => ({ k: 'npc', x: 12 + i, y: 0 })));
+    const d = S.ed.decode(S.ed.code(lv)); return { first: d.obj[0], n: d.obj.length }; });
+  ok(evil.first.u === 5 && evil.first.b === 'stand' && evil.first.w === 1 && evil.first.dir === -1 && evil.n === 40, 'person data cleaned and capped at 40: ' + JSON.stringify(evil));
   await ctx.close();
 }
 

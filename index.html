@@ -51,6 +51,7 @@ button:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
 .ib{pointer-events:auto;width:44px;height:44px;border-radius:12px;background:var(--panel);border:2px solid #000;box-shadow:0 3px 0 #000;display:grid;place-items:center}
 .ib svg{width:22px;height:22px}
 .ib:active{transform:translateY(2px);box-shadow:0 1px 0 #000}
+.ib.on{background:var(--yel);color:#111}
 #keys{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);font-size:13px;opacity:.85;pointer-events:none;white-space:nowrap}
 
 #pads{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;padding:0 max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));pointer-events:none}
@@ -106,6 +107,7 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
 #toast.show{opacity:1}
 
 /* level maker */
+.lv.sb{--th:#d3121f;background:repeating-linear-gradient(45deg,rgba(211,18,31,.12) 0 10px,transparent 10px 20px),var(--panel)}
 .lv.mk{--th:var(--yel);background:repeating-linear-gradient(-45deg,rgba(255,210,31,.1) 0 10px,transparent 10px 20px),var(--panel)}
 #ed{position:fixed;inset:0;pointer-events:none}
 #edBar{position:fixed;left:0;right:0;top:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left))}
@@ -156,10 +158,10 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
 .txt{flex:1;min-width:0;width:100%;min-height:42px;padding:6px 10px;border-radius:10px;border:2px solid #000;background:#0e0f12;color:var(--ink);font:500 14px Rubik,sans-serif;user-select:text;-webkit-user-select:text}
 @media (max-width:480px){.myl{grid-template-columns:minmax(0,1fr)}#edBar{gap:6px}.eb{padding:6px 9px;font-size:13px}#edTheme{max-width:118px}#edName{width:104px}}
 @media (max-height:460px){#edPanel{top:calc(60px + env(safe-area-inset-top));bottom:auto;max-height:calc(100% - 170px)}#edHint{display:none}}
-@media (min-width:641px){.levels{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
 @media (max-width:640px){
   .levels{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lv.sb{grid-column:span 2}
   .help{grid-template-columns:minmax(0,1fr)}
   .pad{width:66px;height:66px}.pad.gas{width:80px;height:80px}.pad.sm{width:60px;height:60px}.pad svg{width:28px;height:28px}
 }
@@ -176,6 +178,11 @@ kbd{font:700 12px Rubik,sans-serif;background:#2a2e37;border:1px solid #000;bord
 <div id="hud" hidden>
   <div class="grp"><span class="pill" id="hudLvl"></span><span class="pill" id="hudTime">0:00.0</span><span class="prog" aria-hidden="true"><i id="hudProg"></i></span></div>
   <div class="grp">
+    <span class="grp" id="sbBtns" hidden>
+      <button class="ib" id="bHop" type="button" aria-label="Get off the scooter" title="Get on or off the scooter (E)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="4" r="2"/><path d="M14 7l-1 6 3 3 1 5M13 13l-4 2-1 5M10 9l4-2 3 3"/></svg></button>
+      <button class="ib" id="bSpawn" type="button" aria-label="Add a person" title="Add a person (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="3"/><path d="M3 21v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M19 8v6M16 11h6"/></svg></button>
+      <button class="ib" id="bSword" type="button" aria-label="Sword on or off" title="Sword on or off (Q)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4l-9 9M20 4h-4M20 4v4M8 12l4 4M6 18l3-3M4 20l2-2"/></svg></button>
+    </span>
     <button class="ib" id="bRestart" aria-label="Restart level" title="Restart (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg></button>
     <button class="ib" id="bMenu" aria-label="Back to levels" title="Levels (Esc)"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></button>
   </div>
@@ -462,7 +469,7 @@ function buildLevel(idx) {
   G = { idx, L, th: THEMES[L.theme], simT: 0, t: 0, haz: [], specs: [], parts: {}, partList: [], joints: [], att: [],
     blood: [], splats: [], fx: [], bleeders: [], hits: new Map(), queue: [], dead: false, bailed: false, won: false, over: false,
     cause: '', limbs: 0, endAt: 0, slow: 0, flash: 0, shake: 0, statics: [], impales: 0, started: false, lean: 0,
-    objs: [], ospecs: [], solids: false, bgImg: L.bgImg || null };
+    objs: [], ospecs: [], solids: false, bgImg: L.bgImg || null, people: [], me: null, sandbox: !!SANDBOX, kills: 0 };
   const t = Terrain();
   const specs = G.specs;
   const h = {
@@ -483,8 +490,9 @@ function buildLevel(idx) {
   specs.forEach(makeHazard);
   G.ospecs.forEach(makeObject);
   makeScooter(0);
+  riderPerson();
   world.on('post-solve', onPostSolve);
-  world.on('begin-contact', onBegin);
+  world.on('begin-contact', onBegin); world.on('pre-solve', onPreSolve);
   cam.x = 2; cam.y = 1.2;
 }
 
@@ -538,8 +546,8 @@ function makeHazard(s) {
 
 /* ---------------- scooter + rider ---------------- */
 const WR = 0.2;
-function makeScooter(x) {
-  const fy = groundY(x) + WR + 0.13;
+function makeScooter(x, floor) {
+  const fy = (floor != null ? floor : groundY(x)) + WR + 0.13;
   const frame = world.createBody({ type: 'dynamic', position: V(x, fy), angularDamping: 0.1 });
   const grp = { filterGroupIndex: -1 };
   frame.createFixture(pl.Box(0.52, 0.05, V(0, 0.04), 0), Object.assign({ density: 7 / 0.104, friction: 0.5 }, grp));
@@ -608,6 +616,295 @@ function makeRider(fx, fy, frame) {
   att('foot', ftN, world.createJoint(pl.WeldJoint({}, frame, ftN.body, ftN.body.getPosition())), 9000);
 }
 
+/* ---------------- people ---------------- */
+// Everyone in a level is a "person": the rider on the scooter (makeRider, wrapped by riderPerson) or someone on
+// foot (makePerson): the player in sandbox mode, or an NPC. Every part knows its person (p.who), so the gore code
+// works for all of them. People on foot are active ragdolls: a spring holds the pelvis at standing height over the
+// floor, torques keep pelvis and chest upright and the joint motors play a walk cycle. A hard hit knocks them down
+// (the helpers let go) and they get up again if their legs are still on. Facing the other way rebuilds the body
+// mirrored (p.mir), keeping injuries. The player is G.me; G.parts, G.joints, G.att and G.chest point at G.me's.
+const JDEF = [   // name, parent, child, joint point, reference angle, limits, motor strength, lean, break force (as in makeRider)
+  ['waist', 'pelvis', 'chest', 'waist', 0, -1.3, 0.5, 420, -0.35, 21000], ['neck', 'chest', 'head', 'neck', 0, -0.9, 0.7, 90, 0.15, 8000],
+  ['shF', 'chest', 'uaF', 'sh', -Math.PI, -1.2, 3.0, 110, 0, 9500], ['shN', 'chest', 'uaN', 'sh', -Math.PI, -1.2, 3.0, 110, 0, 9500],
+  ['elF', 'uaF', 'faF', 'elF', 0, -0.05, 2.6, 80, 0.3, 9000], ['elN', 'uaN', 'faN', 'elN', 0, -0.05, 2.6, 80, 0.3, 9000],
+  ['hipF', 'pelvis', 'thF', 'hip', -Math.PI, -0.6, 2.4, 380, 0.2, 15000], ['hipN', 'pelvis', 'thN', 'hip', -Math.PI, -0.6, 2.4, 380, 0.2, 15000],
+  ['knF', 'thF', 'shF', 'knF', 0, -2.6, 0.02, 360, -0.15, 13000], ['knN', 'thN', 'shN', 'knN', 0, -2.6, 0.02, 360, -0.15, 13000],
+  ['anF', 'shF', 'ftF', 'ankF', Math.PI / 2, -0.6, 0.7, 140, 0, 11000], ['anN', 'shN', 'ftN', 'ankN', Math.PI / 2, -0.6, 0.7, 140, 0, 11000]
+];
+const BEHAVIOURS = { stand: 'Stands still', wander: 'Wanders', chase: 'Chases you', flee: 'Runs away' };
+function standLayout(X, F, sword) {   // joint points of someone standing, facing right, feet on y = F
+  const P = (x, y) => ({ x: X + x, y: F + y });
+  const L = { ankF: P(-0.06, 0.1), ankN: P(0.05, 0.1), hip: P(-0.02, 0.95), waist: P(-0.01, 1.17), neck: P(0.01, 1.59), top: P(0.02, 1.82), sh: P(0, 1.49), pelB: P(-0.025, 0.88),
+    hF: P(0.07, 0.95), hN: sword ? P(0.3, 1.1) : P(0.09, 0.95) };
+  L.knF = ik(L.hip, L.ankF, 0.44, 0.44, 1); L.knN = ik(L.hip, L.ankN, 0.44, 0.44, 1); L.elF = ik(L.sh, L.hF, 0.31, 0.29, -1); L.elN = ik(L.sh, L.hN, 0.31, 0.29, -1);
+  return L;
+}
+let STAND = null;   // standing joint angles, pelvis and chest angles and pelvis height, facing right
+function standPose() {
+  if (STAND) return STAND;
+  const L = standLayout(0, 0, false), a = (A, B) => Math.atan2(B.y - A.y, B.x - A.x);
+  const seg = { pelvis: a(L.pelB, L.waist), chest: a(L.waist, L.neck), head: a(L.neck, L.top), uaF: a(L.sh, L.elF), faF: a(L.elF, L.hF), uaN: a(L.sh, L.elN), faN: a(L.elN, L.hN),
+    thF: a(L.hip, L.knF), shF: a(L.knF, L.ankF), thN: a(L.hip, L.knN), shN: a(L.knN, L.ankN), ftF: 0, ftN: 0 };
+  STAND = { j: {}, a0p: seg.pelvis, a0c: seg.chest, h0: (L.pelB.y + L.waist.y) / 2 };
+  for (const [name, pa, pb, , ref] of JDEF) STAND.j[name] = seg[pb] - seg[pa] - ref;
+  return STAND;
+}
+function newPerson(o) {
+  return { npc: !!o.npc, kind: 'walker', dir: o.dir < 0 ? -1 : 1, group: o.group || -1, outfit: o.outfit | 0, pal: OUTFITS[o.outfit | 0] || OUTFITS[1], beh: BEHAVIOURS[o.beh] ? o.beh : 'stand',
+    parts: {}, partList: [], joints: [], J: {}, att: [], dead: false, down: 0, rise: 1, phase: 0, jumpT: -9, swingT: -9, turnT: -9, onG: false,
+    home: 0, wx: 0, waitT: 0, intent: { move: 0, jump: 0, hit: 0, run: 0, face: 0 }, sword: null };
+}
+function makePerson(x, F, o, P) {   // a standing ragdoll with its feet on y = F; fills P (a new person by default)
+  P = P || newPerson(o); const d = P.dir, L = standLayout(x, F, !!o.sword);
+  const M = q => ({ x: x + d * (q.x - x), y: q.y }), ang = (A, B) => { const t = Math.atan2(B.y - A.y, B.x - A.x); return d > 0 ? t : Math.PI - t; };
+  const add = (p, body) => { Object.assign(p, { body, mass: body.getMass(), wounds: [], stumps: [], children: [], parentJ: null, impaled: false, sawT: -9, who: P, mir: d < 0 }); body.setUserData({ kind: 'part', part: p }); P.parts[p.name] = p; P.partList.push(p); return p; };
+  const seg = (name, type, A, B, w, mass, op = {}) => {
+    const len = Math.hypot(B.x - A.x, B.y - A.y), a = ang(A, B), ma = M(A), mb = M(B);
+    const body = world.createBody({ type: 'dynamic', position: V((ma.x + mb.x) / 2, (ma.y + mb.y) / 2), angle: a, angularDamping: 0.8, linearDamping: 0.02 });
+    if (op.circle) body.createFixture(pl.Circle(op.circle), { density: mass / (Math.PI * op.circle * op.circle), friction: 0.7, restitution: 0.05, filterGroupIndex: P.group });
+    else body.createFixture(pl.Box(len / 2, w / 2), { density: mass / (len * w), friction: 0.75, restitution: 0.03, filterGroupIndex: P.group });
+    return add({ name, type, L: len, w, hp: op.hp || 100, maxhp: op.hp || 100, tough: op.tough || 9.5, dmg: op.dmg || 10, vital: !!op.vital, far: !!op.far, drawOff: op.upright ? (d > 0 ? -a : a - Math.PI) : 0 }, body);
+  };
+  const foot = (name, ank, far) => {
+    const c = M({ x: ank.x + 0.045, y: ank.y - 0.05 }), body = world.createBody({ type: 'dynamic', position: V(c.x, c.y), angle: d > 0 ? 0 : Math.PI, angularDamping: 0.8 });
+    body.createFixture(pl.Box(0.135, 0.045), { density: 1.1 / (0.27 * 0.09), friction: 0.7, filterGroupIndex: P.group });
+    return add({ name, type: 'foot', L: 0.27, w: 0.09, hp: 100, maxhp: 100, tough: 10, dmg: 10, far, drawOff: 0 }, body);
+  };
+  seg('pelvis', 'pelvis', L.pelB, L.waist, 0.27, 8, { vital: true, hp: 150, dmg: 9 });
+  seg('chest', 'chest', L.waist, L.neck, 0.3, 14, { vital: true, hp: 160, dmg: 9 });
+  seg('head', 'head', L.neck, L.top, 0.24, 4.5, { circle: 0.118, vital: true, hp: 100, tough: 7.2, dmg: 12, upright: true });
+  seg('uaF', 'ua', L.sh, L.elF, 0.105, 2.1, { far: true }); seg('faF', 'fa', L.elF, L.hF, 0.09, 1.5, { far: true });
+  seg('uaN', 'ua', L.sh, L.elN, 0.105, 2.1); seg('faN', 'fa', L.elN, L.hN, 0.09, 1.5);
+  seg('thF', 'th', L.hip, L.knF, 0.15, 5.5, { far: true }); seg('shF', 'shin', L.knF, L.ankF, 0.115, 3.2, { far: true }); foot('ftF', L.ankF, true);
+  seg('thN', 'th', L.hip, L.knN, 0.15, 5.5); seg('shN', 'shin', L.knN, L.ankN, 0.115, 3.2); foot('ftN', L.ankN, false);
+  for (const [name, pa, pb, at, ref, lo, hi, str, lean, breakF] of JDEF) {
+    const A = P.parts[pa], B = P.parts[pb], an = M(L[at]), r = d > 0 ? ref : -ref;
+    const j0 = pl.RevoluteJoint({ referenceAngle: r, enableLimit: false, enableMotor: true, maxMotorTorque: str, motorSpeed: 0 }, A.body, B.body, V(an.x, an.y));
+    const a0 = B.body.getAngle() - A.body.getAngle() - r, l2 = d > 0 ? lo : -hi, h2 = d > 0 ? hi : -lo;
+    j0.setLimits(Math.min(l2, a0 - 0.05), Math.max(h2, a0 + 0.05)); j0.enableLimit(true);
+    const J = { name, j: world.createJoint(j0), pa: A, pb: B, str, t0: a0, st: a0, lean, breakF, alive: true, limp: false };
+    B.parentJ = J; A.children.push(B); P.joints.push(J); P.J[name] = J;
+  }
+  P.kind = 'walker'; P.mass = P.partList.reduce((m, q) => m + q.mass, 0);
+  P.a0p = P.parts.pelvis.body.getAngle(); P.a0c = P.parts.chest.body.getAngle(); P.h0 = P.parts.pelvis.body.getPosition().y - F;
+  if (!G.people.includes(P)) G.people.push(P);
+  if (o.sword) giveSword(P);
+  return P;
+}
+function riderPerson(pal) {   // wrap the rider makeRider just built as the player
+  const st = standPose(), P = newPerson({ npc: false, outfit: 0 });
+  Object.assign(P, { kind: 'rider', group: -1, pal: pal || OUTFITS[0], parts: G.parts, partList: G.partList, joints: G.joints, att: G.att, a0p: st.a0p, a0c: st.a0c, h0: st.h0 });
+  for (const p of P.partList) { p.who = P; p.mir = false; }
+  for (const J of P.joints) { J.st = st.j[J.name]; P.J[J.name] = J; }
+  P.mass = P.partList.reduce((m, q) => m + q.mass, 0);
+  G.me = P; G.people.push(P); return P;
+}
+function setPlayer(P) {
+  P.npc = false; G.me = P; G.parts = P.parts; G.partList = P.partList; G.joints = P.joints; G.att = P.att;
+  G.chest = P.parts.chest; G.head = P.parts.head; G.pelvis = P.parts.pelvis; sbButtons();
+}
+const intact = P => !P.dead && P.joints.every(J => J.alive);
+const canStand = P => !P.dead && ['waist', 'hipF', 'hipN', 'knF', 'knN'].every(n => P.J[n] && P.J[n].alive);
+function destroyPerson(P) {   // remove a person's bodies (to rebuild them); bleeding from them stops
+  const gone = new Set();
+  for (const p of P.partList) { p.gone = true; gone.add(p.body); world.destroyBody(p.body); }
+  if (P.sword) { world.destroyBody(P.sword.body); P.sword = null; }
+  G.bleeders = G.bleeders.filter(b => !gone.has(b.body));
+  P.parts = {}; P.partList = []; P.joints = []; P.J = {}; P.att = [];
+}
+function rebuildPerson(P, x, F, dir) {   // the same person, rebuilt standing at x (used to turn round), injuries kept
+  const keep = {}, flip = dir !== P.dir, sword = !!P.sword, v = P.parts.pelvis.body.getLinearVelocity().x;
+  for (const p of P.partList) keep[p.name] = { hp: p.hp, wounds: p.wounds.map(w => ({ x: w.x, y: flip ? -w.y : w.y, r: w.r })) };
+  destroyPerson(P); P.dir = dir;
+  makePerson(x, F, { sword, outfit: P.outfit }, P);
+  for (const p of P.partList) { const k = keep[p.name]; if (k) { p.hp = k.hp; p.wounds = k.wounds; } p.body.setLinearVelocity(V(v * 0.5, 0)); }
+  if (P === G.me) setPlayer(P);
+}
+function knock(P, t) {   // knocked down: the walking helpers let go for t seconds
+  if (!P || P.dead || P.kind !== 'walker') return;
+  P.down = Math.max(P.down, t);
+  for (const J of P.joints) if (J.alive && !J.limp) J.j.setMaxMotorTorque(J.str * 0.15);
+}
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+function walkerControl(P, it) {
+  if (P.dead || P.kind !== 'walker' || !P.parts.pelvis) return;
+  const T = G.simT;
+  if (P.down > 0) {
+    P.down -= DT; if (P.down > 0) return;
+    if (!canStand(P)) { P.down = 1e9; return; }
+    P.rise = 0; for (const J of P.joints) if (J.alive && !J.limp) J.j.setMaxMotorTorque(J.str);
+  }
+  P.push = (P.push || 0) * 0.9; if (P.push > 12) { P.push = 0; knock(P, rnd(1.2, 2)); return; }   // shoved by a scooter or a sword tip: over they go
+  P.rise = Math.min(1, P.rise + DT / 1.3);
+  const pel = P.parts.pelvis.body, ch = P.parts.chest.body, k = P.rise * P.rise, pp = pel.getPosition(), v = pel.getLinearVelocity();
+  const h = pp.y - floorY(pp.x, pp.y), onG = h < P.h0 + 0.35; P.onG = onG;
+  // stay upright: torques on pelvis and chest, and a spring under the pelvis while the feet are near the floor
+  const e1 = wrapA(pel.getAngle() - P.a0p), e2 = wrapA(ch.getAngle() - P.a0c);
+  pel.applyTorque(clamp(-(e1 * 700 + pel.getAngularVelocity() * 80), -700, 700) * k, true);
+  ch.applyTorque(clamp(-(e2 * 380 + ch.getAngularVelocity() * 40), -380, 380) * k, true);
+  if (onG) {
+    pel.applyForceToCenter(V(0, P.mass * (9.8 * 0.92 + clamp((P.h0 - h) * 50 - v.y * 10, -12, 30)) * k), true);
+    pel.applyForceToCenter(V(P.mass * clamp((it.move * (it.run ? 4.6 : 3.2) - v.x) * 8, -28, 28) * k, 0), true);
+    if (it.jump && T - P.jumpT > 0.7 && P.rise > 0.8) { P.jumpT = T; for (const q of P.partList) if (!q.cut) q.body.applyLinearImpulse(V(0, q.mass * 4.3), q.body.getWorldCenter(), true); }
+  } else pel.applyForceToCenter(V(P.mass * clamp((it.move * 3.2 - v.x) * 2.5, -8, 8) * k, 0), true);
+  if (it.hit && T - P.swingT > (P.sword ? 0.7 : 0.5) * (P.npc ? 1.7 : 1) && P.J.shN && P.J.shN.alive) { P.swingT = T; sfx('twang', 0.25); }
+  const want = it.move ? Math.sign(it.move) : it.face || 0;
+  const crowd = () => G.people.some(Q => Q !== P && !Q.dead && Q.down <= 0 && Q.kind === 'walker' && Q.parts.pelvis && Math.abs(Q.parts.pelvis.body.getPosition().x - pp.x) < (P.sword ? 2.1 : 0.9) && Math.abs(Q.parts.pelvis.body.getPosition().y - pp.y) < 1.5);
+  if (want && want !== P.dir && onG && T - P.turnT > 0.35 && P.rise > 0.9 && intact(P) && !crowd()) {   // turning rebuilds the body, so not on top of someone
+    P.turnT = T; rebuildPerson(P, pp.x, floorY(pp.x, pp.y), want); return;
+  }
+  // the pose: standing, plus a walk cycle, plus a swing of the near arm
+  const sp = clamp(Math.abs(v.x) / 3.2, 0, 1) * (onG ? 1 : 0.3), d = P.dir;
+  P.phase += v.x * d * DT * 4.6;
+  const s = Math.sin(P.phase), sw = T - P.swingT, swing = sw < 0.42, up = sw < 0.15;
+  for (const J of P.joints) {
+    if (!J.alive || J.limp) continue;
+    let t = 0, spd = 12;
+    switch (J.name) {
+      case 'hipF': t = 0.55 * s * sp; break;
+      case 'hipN': t = -0.55 * s * sp; break;
+      case 'knF': t = -0.9 * Math.max(0, Math.sin(P.phase + 0.7)) * sp; break;
+      case 'knN': t = -0.9 * Math.max(0, -Math.sin(P.phase + 0.7)) * sp; break;
+      case 'shF': t = -0.45 * s * sp; break;
+      case 'elF': t = 0.25 * sp; break;
+      case 'waist': t = -0.12 * sp; break;
+      case 'shN': t = swing ? (up ? (P.sword ? 2.7 : 0.6) : (P.sword ? 0.9 : 1.7)) : (P.sword ? 0 : 0.45 * s * sp); if (swing) spd = 30; break;   // sword: an overhead chop that ends level at chest height
+      case 'elN': if (swing) { t = P.sword ? (up ? 0.3 : -1.1) : (up ? 1.3 : -0.25); spd = 30; } else if (P.sword) t = 0.6; break;   // sword raised, ready
+    }
+    const a = J.j.getJointAngle(); J.j.setMotorSpeed(clamp((J.st + d * t - a) * 14, -spd, spd));
+    if (J.name === 'shN' || J.name === 'elN') J.j.setMaxMotorTorque(J.str * (swing ? 2.8 : 1));
+  }
+}
+function npcThink(P) {   // what an NPC wants to do this step
+  const it = P.intent; it.move = 0; it.jump = 0; it.hit = 0; it.run = 0; it.face = 0;
+  if (P.dead || P.down > 0 || !P.parts.pelvis) return;
+  const me = G.me, mc = me && !me.dead && me.parts.chest ? me.parts.chest.body.getPosition() : null, pc = P.parts.pelvis.body.getPosition();
+  const dx = mc ? mc.x - pc.x : 1e9, ad = Math.abs(dx), dy = mc ? Math.abs(mc.y - pc.y) : 1e9;
+  if (P.beh === 'chase' && mc && ad < 30 && dy < 6) {
+    const reach = P.sword ? 1.35 : 0.95, touch = G.simT - Math.max(P.touchT || -9, P.sword && P.sword.touchT || -9) < 0.2;   // stop when touching you or your scooter: no shoving
+    if (ad > reach && !touch) { it.move = Math.sign(dx); it.run = ad > 6 ? 1 : 0; } else it.face = Math.sign(dx);
+    if ((ad < reach + 0.35 || touch) && dy < 1.6) it.hit = 1;
+    return;
+  }
+  if (P.beh === 'flee' && mc && ad < 9 && dy < 6) { it.move = -Math.sign(dx || 1); it.run = 1; return; }
+  if (P.beh === 'stand') { if (mc && ad < 7) it.face = Math.sign(dx); return; }
+  if (P.waitT > 0) { P.waitT -= DT; return; }   // wander around home (chasers and runners too, when you are far away)
+  const d = P.wx - pc.x;
+  if (Math.abs(d) < 0.4) { P.wx = P.home + rnd(-6, 6); P.waitT = rnd(1, 3.5); } else it.move = Math.sign(d) * 0.6;
+}
+function giveSword(P) {   // a sword welded to the near hand: held out in front on the scooter, swung on foot
+  const fa = P.parts.faN; if (P.sword || P.dead || !fa || !P.J.elN || !P.J.elN.alive) return;
+  const hand = fa.body.getWorldPoint(V(fa.L / 2, 0)), ang = P.kind === 'rider' ? 0.12 : fa.body.getAngle() + 0.6 * P.dir;
+  const b = world.createBody({ type: 'dynamic', position: hand, angle: ang, angularDamping: 0.5 }), f = { filterGroupIndex: P.group, friction: 0.3 };
+  b.createFixture(pl.Box(0.5, 0.022, V(0.62, 0), 0), Object.assign({ density: 25 }, f));
+  b.createFixture(pl.Box(0.02, 0.075, V(0.1, 0), 0), Object.assign({ density: 25 }, f));
+  b.createFixture(pl.Box(0.085, 0.018, V(0.01, 0), 0), Object.assign({ density: 10 }, f));
+  const S = { body: b, who: P, blood: 0 }; b.setUserData({ kind: 'sword', who: P, S });
+  S.joint = world.createJoint(pl.WeldJoint({}, fa.body, b, hand)); P.sword = S;
+}
+function dropSword(P) { if (P.sword) { world.destroyBody(P.sword.body); P.sword = null; } }
+function swordHit(p, sw, pt, rel) {   // a sword meets someone else's body part at speed rel (m/s)
+  if (p.gone || p.who === sw.who || G.won || G.simT - (p.swT || -9) < 0.2) return; p.swT = G.simT;
+  const who = p.who, v = velAt(p, pt);
+  sw.blood = Math.min(10, sw.blood + 1); spray(pt.x, pt.y, Math.min(34, 8 + rel * 3), v.x * 0.2, v.y * 0.2, 4.5, 1.8); addWound(p, pt, rel > 6);
+  sfx('crunch', clamp(rel / 8, 0.4, 1)); sfx('splat', 0.7); G.shake = Math.max(G.shake, 0.12);
+  p.hp -= (rel - 3) * 13;
+  if (who === G.me && who.kind === 'rider' && p.vital && !G.dead) for (const a of G.att) releaseAtt(a);
+  knock(who, who === G.me ? rnd(0.8, 1.3) : rnd(1.8, 3));   // you get up sooner than they do
+  if (S.gore && (p.type === 'head' ? rel > 7.5 : !p.vital && (rel > 6.5 || p.hp <= 0))) sever(p, 'sword');
+  if (p.vital && p.hp <= 0) kill('sword', who);
+}
+
+/* sandbox: roam a map on the scooter or on foot, get on and off, add people, respawn */
+let SANDBOX = null;   // { map, foot, sword, people } while a sandbox run is being set up or played
+function hopProblem() {   // why you cannot get on the scooter right now, or '' if you can
+  const me = G.me; if (!me || me.kind !== 'walker' || !G.frame || me.dead) return 'No';
+  if (me.down > 0) return 'Get up first'; if (!intact(me)) return 'You need all your arms and legs to ride'; return '';
+}
+function spotBusy(x, skip) {   // would someone standing up at x overlap another person or a sword?
+  const F = floorY(x, 60), near = q => Math.abs(q.x - x) < 0.55 && q.y > F - 0.2 && q.y < F + 2.1;
+  return G.people.some(Q => Q !== skip && (Q.partList.some(q => !q.gone && near(q.body.getPosition())) || (Q.sword && [0.1, 0.6, 1.1].some(d => near(Q.sword.body.getWorldPoint(V(d, 0)))))));
+}
+const clearSpot = (xs, skip) => xs.find(x => !spotBusy(x, skip)) ?? xs[0];   // the first free x, or the first if none is
+function hopOff(quiet, stepOff) {   // the rider lets go of the scooter and walks
+  const me = G.me; if (!me || me.kind !== 'rider' || me.dead) return;
+  for (const a of me.att) releaseAtt(a);
+  if (stepOff && intact(me)) {   // in one piece: stand up next to the scooter (injuries kept)
+    const keep = {}, sword = !!me.sword, fx = G.frame.getPosition().x, x = clearSpot([Math.min(me.parts.pelvis.body.getPosition().x - 0.35, fx - 0.95), fx + 1.1, fx - 2, fx + 2.2], me);   // just behind the scooter, if there is room
+    for (const p of me.partList) keep[p.name] = { hp: p.hp, wounds: p.wounds };
+    destroyPerson(me); me.dir = 1; me.down = 0; me.rise = 0.7;
+    makePerson(x, floorY(x, 60), { sword, outfit: 0 }, me);
+    for (const p of me.partList) { const k = keep[p.name]; if (k) { p.hp = k.hp; p.wounds = k.wounds; } }
+    setPlayer(me); G.bailed = false; G.offT = 0; if (!quiet) toast('On foot'); return;
+  }
+  const st = standPose(); me.kind = 'walker'; me.dir = 1; me.rise = 0.4; me.down = 0;
+  for (const J of me.joints) { J.st = st.j[J.name]; if (J.alive && !J.limp) J.j.setMaxMotorTorque(J.str); }
+  G.bailed = false; G.offT = 0; sbButtons(); if (!quiet) toast('On foot');
+}
+function hopOn() {   // back on the scooter: the scooter is set upright and the rider rebuilt on it (far away, it comes to you)
+  const why = hopProblem(); if (why) { if (why !== 'No') toast(why); return; }
+  const me = G.me, keep = {}, hadSword = !!me.sword, px = me.parts.pelvis.body.getPosition().x, fx = G.frame.getPosition().x;
+  const near = Math.abs(fx - px) < 2.4 && Math.abs(G.frame.getPosition().y - me.parts.pelvis.body.getPosition().y) < 2.5, x = near ? fx : px;
+  for (const p of me.partList) keep[p.name] = { hp: p.hp, wounds: me.dir > 0 ? p.wounds : p.wounds.map(w => ({ x: w.x, y: -w.y, r: w.r })) };
+  destroyPerson(me); G.people.splice(G.people.indexOf(me), 1);
+  for (const b of [G.frame, G.wr, G.wf]) world.destroyBody(b);
+  G.parts = {}; G.partList = []; G.joints = []; G.att = [];
+  makeScooter(x, floorY(x, 60));
+  const P = riderPerson(me.pal); setPlayer(P);
+  for (const p of P.partList) { const k = keep[p.name]; if (k) { p.hp = k.hp; p.wounds = k.wounds; } }
+  if (hadSword) giveSword(P);
+  G.bailed = false; G.dead = false; G.offT = 0; sbButtons(); toast(near ? 'On the scooter' : 'Your scooter, delivered');
+}
+const hazNear = x => G.haz.some(h => h.x0 != null ? x > h.x0 - 1.2 && x < h.x1 + 1.2 : h.x != null && Math.abs(h.x - x) < (h.w || 0) + 2) || (G.pits || []).some(q => x > q.x0 - 1 && x < q.x1 + 1);
+function goodSpot(x) {   // somewhere to stand someone up: level, no hazard or pit, nobody in the way
+  const fy = floorY(x, 60); return Math.abs(fy - floorY(x - 0.8, 60)) < 0.4 && Math.abs(fy - floorY(x + 0.8, 60)) < 0.4 && !hazNear(x) && !spotBusy(x);
+}
+function spawnNPC(x, o) {   // someone new, standing on the floor at (about) x
+  const groups = G.people.reduce((m, P) => Math.min(m, P.group), -1);
+  for (let k = 0; k < 20 && !goodSpot(x); k++) x += 1.5;   // step past pits, steep ground and hazards
+  const beh = o && o.beh || ['chase', 'chase', 'wander', 'wander', 'flee', 'stand'][(Math.random() * 6) | 0];
+  const P = makePerson(x, floorY(x, 60), { npc: true, outfit: o && o.outfit || 1 + ((Math.random() * 5) | 0), beh, sword: o ? !!o.sword : beh === 'chase' && Math.random() < 0.7, dir: o && o.dir || -1, group: groups - 1 });
+  P.home = P.wx = x; return P;
+}
+function sandboxInit() {
+  const c = SANDBOX; G.finishX = Infinity; G.safeX = 0; G.kills = 0; G.offT = 0; G.respT = 0;
+  const n = c.people === 2 ? 14 : c.people === 1 ? 6 : 0;
+  for (let i = 0; i < n; i++) spawnNPC(14 + i * (c.people === 2 ? 7 : 11) + rnd(-2, 2));
+  if (c.sword) giveSword(G.me);
+  if (c.foot) hopOff(true, true);
+  sbButtons();
+}
+function sandboxStep() {   // instead of finishing or failing: get up after a fall, respawn after dying
+  const me = G.me;
+  if (me.dead || G.dead) { G.respT += DT; if (G.respT > 2.6) respawn(); return; }
+  G.respT = 0;
+  const c = me.parts.chest.body.getPosition();
+  if (me.kind === 'rider') {
+    G.stuckT = lyingLow(c) ? (G.stuckT || 0) + DT : 0;   // crashed but still holding on: let go
+    if (G.stuckT > 1.2) { G.stuckT = 0; for (const a of G.att) releaseAtt(a); }
+    if (!G.att.some(a => a.alive) || !connected()) { G.offT += DT; if (G.offT > 1.3) { G.offT = 0; if (canStand(me)) { hopOff(true); knock(me, 0.6); } else kill('crash'); } }
+    else { G.offT = 0; if (G.grounded && !hazNear(c.x)) G.safeX = c.x; }
+  } else if (me.down > 60) { G.offT += DT; if (G.offT > 4) kill('crash'); }
+  else if (me.onG && me.down <= 0 && !hazNear(c.x)) G.safeX = c.x;
+  if (c.y < groundY(c.x) - 20) kill('fall');
+}
+function respawn() {   // the old body stays where it fell; a new you appears on foot nearby
+  const old = G.me; old.npc = true; old.beh = 'stand';
+  const x0 = (G.safeX || 0) - 1.5, tries = Array.from({ length: 30 }, (_, k) => x0 + (k < 20 ? -1.2 * k : 1.2 * (k - 19))), x = tries.find(goodSpot) ?? x0, P = makePerson(x, floorY(x, 60), { outfit: 0, dir: 1, group: -1, sword: !!(SANDBOX && SANDBOX.sword) });
+  P.pal = OUTFITS[0]; setPlayer(P);
+  G.dead = false; G.bailed = false; G.cause = ''; G.endAt = 0; G.respT = 0; G.offT = 0; G.slow = 0;
+  toast('Back on your feet');
+}
+function sbButtons() {   // the sandbox buttons and pads follow whether you are riding or walking
+  const sb = !!(G && G.sandbox), walk = sb && G.me && G.me.kind === 'walker';
+  $('#sbBtns').hidden = !sb; $('#hudProg').parentElement.hidden = sb;
+  $('#bHop').setAttribute('aria-label', walk ? 'Get on the scooter' : 'Get off the scooter');
+  $('#bHop').classList.toggle('on', walk); $('#bSword').classList.toggle('on', !!(G.me && G.me.sword));
+  for (const b of document.querySelectorAll('.pad')) { const k = b.dataset.k; if (!b.dataset.ride) b.dataset.ride = b.innerHTML;
+    b.innerHTML = walk ? { back: '&#9664;', fwd: '&#9654;', brake: 'HIT', gas: 'JUMP' }[k] : b.dataset.ride;
+    b.setAttribute('aria-label', walk ? { back: 'Walk left', fwd: 'Walk right', brake: 'Hit', gas: 'Jump' }[k] : { back: 'Lean back', fwd: 'Lean forward', brake: 'Brake', gas: 'Gas' }[k]); }
+}
+
 /* ---------------- contacts ---------------- */
 function udOf(f) { return f.getBody().getUserData() || {}; }
 function onBegin(c) {
@@ -615,21 +912,37 @@ function onBegin(c) {
   for (const [m, o] of [[a, b], [b, a]]) if (m.kind === 'mine' && !m.h.done && o.kind && o.kind !== 'ground' && o.kind !== 'spike' && o.kind !== 'mine') { m.h.done = true; G.queue.push(() => explode(m.h)); }
   for (const [m, o] of [[a, b], [b, a]]) if (m.kind === 'tnt' && TNT_TRIG[o.kind]) tntBoom(m.h);
 }
-const TNT_TRIG = { part: 1, frame: 1, wheel: 1, shot: 1, spear: 1, ball: 1, crusher: 1, saw: 1 };
+const TNT_TRIG = { part: 1, frame: 1, wheel: 1, shot: 1, spear: 1, ball: 1, crusher: 1, saw: 1, sword: 1 };
+function onPreSolve(c) {   // the scooter (and you on it) roll over people who are down instead of stopping dead against them; swords pass the scooter
+  const a = udOf(c.getFixtureA()), b = udOf(c.getFixtureB());
+  const ride = q => q.kind === 'wheel' || q.kind === 'frame' || (q.kind === 'part' && q.part.who === G.me && G.me.kind === 'rider');
+  for (const [u, o] of [[a, b], [b, a]]) if (ride(u) && o.kind === 'part' && o.part.who !== G.me && (o.part.who.down > 0 || o.part.who.dead)) c.setEnabled(false);
+  for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && (o.kind === 'frame' || o.kind === 'wheel')) c.setEnabled(false);   // swords pass the scooter and reach the rider
+}
 function onPostSolve(c, imp) {
   const fa = c.getFixtureA(), fb = c.getFixtureB(); if (fa.isSensor() || fb.isSensor()) return;
   const a = udOf(fa), b = udOf(fb), n = imp.normalImpulses; const tot = (n[0] || 0) + (n[1] || 0);
   const sawFx = (u, o) => { if (u.kind === 'saw' && (o.kind === 'frame' || o.kind === 'wheel')) { if (Math.random() < 0.3) { const wm = c.getWorldManifold(null); const p = wm && wm.points[0]; if (p) sparks(p.x, p.y, 3); sfx('clang', 0.6); } } };
   sawFx(a, b); sawFx(b, a);
   if (a.kind === 'tnt' && tot > 40) tntBoom(a.h); if (b.kind === 'tnt' && tot > 40) tntBoom(b.h);
+  for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && o.kind === 'part' && o.part.who !== u.who) u.S.touchT = G.simT;   // close enough to fight (the scooter does not count: walk up to it)
+  for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && o.kind === 'part' && o.part.who !== u.who && !o.part.gone) {   // swords cut at speed
+    const wm = c.getWorldManifold(null), q0 = wm && wm.points[0]; if (!q0) continue;
+    const vs = u.S.body.getLinearVelocityFromWorldPoint(q0), vp = o.part.body.getLinearVelocityFromWorldPoint(q0), rel = Math.hypot(vs.x - vp.x, vs.y - vp.y);
+    if (rel > 3.2 && Math.hypot(vs.x, vs.y) > 3) { const pt = { x: q0.x, y: q0.y }, part = o.part, sw = u.S; G.queue.push(() => swordHit(part, sw, pt, rel)); }   // only a moving sword cuts
+  }
   for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'spear' && !u.q.stuck && !u.q.queued) {
     if (o.kind === 'part') { u.q.queued = true; const wm = c.getWorldManifold(null), q0 = wm && wm.points[0], pp = o.part.body.getPosition(), pt = q0 ? { x: q0.x, y: q0.y } : { x: pp.x, y: pp.y }; G.queue.push(() => spearHit(o.part, u.q, pt)); }
     else if (o.kind === 'ground' || o.kind === 'line' || (o.kind === 'block' && o.h.body && o.h.body.isStatic())) { u.q.queued = true; const q = u.q; G.queue.push(() => { q.stuck = true; if (q.b) { q.b.setLinearVelocity(V(0, 0)); q.b.setAngularVelocity(0); q.b.setStatic(); for (let f = q.b.getFixtureList(); f; f = f.getNext()) f.setSensor(true); } }); }   // stuck spears stay put but are no longer solid
   }
   for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'spike' && (o.kind === 'wheel' || o.kind === 'frame') && !G.dead && !G.bailed && G.att.some(x => x.alive)) { G.queue.push(() => { G.cause = 'spikebike'; for (const x of G.att) releaseAtt(x); sfx('clang', 1); }); }
-  for (const [u, o] of [[a, b], [b, a]]) {
+  for (const [u, o, ob] of [[a, b, fb.getBody()], [b, a, fa.getBody()]]) {
     if (u.kind !== 'part' || !o.kind) continue;
-    const p = u.part; let pt = null; const wm = c.getWorldManifold(null); if (wm && wm.points[0]) pt = { x: wm.points[0].x, y: wm.points[0].y }; else { const q = p.body.getPosition(); pt = { x: q.x, y: q.y }; }
+    const p = u.part; let pt = null; const wm = c.getWorldManifold(null);
+    if (G.sandbox && p.who !== G.me && (o.kind === 'frame' || o.kind === 'wheel' || (o.kind === 'part' && o.part.who === G.me) || (o.kind === 'sword' && o.who === G.me))) p.who.byMe = G.simT;   // for the KO count
+    if (wm && wm.points[0]) pt = { x: wm.points[0].x, y: wm.points[0].y }; else { const q = p.body.getPosition(); pt = { x: q.x, y: q.y }; }
+    if (p.who.npc && (o.kind === 'frame' || o.kind === 'wheel' || (o.kind === 'part' && o.part.who === G.me))) p.who.touchT = G.simT;   // bumped into you
+    if (p.who.kind === 'walker' && (o.kind === 'frame' || o.kind === 'wheel' || (o.kind === 'sword' && o.who !== p.who && o.who.kind === 'rider')) && ob.getLinearVelocity().lengthSquared() > 2) p.who.push = (p.who.push || 0) + tot;   // shoved by a moving scooter or lance
     if (o.kind === 'saw') { G.queue.push(() => sawHit(p, o.h, pt)); continue; }
     if (o.kind === 'spike' && !p.impaled && tot > 0.4) { p.impaled = true; G.queue.push(() => impale(p, o.h, pt)); }
     const dv = tot / p.mass; const prev = G.hits.get(p);
@@ -657,9 +970,10 @@ function sparks(x, y, n) { for (let i = 0; i < n; i++) G.fx.push({ type: 'spark'
 function velAt(p, pt) { const v = p.body.getLinearVelocityFromWorldPoint(V(pt.x, pt.y)); return v; }
 
 function applyHit(p, dv, pt, src) {
-  if (G.won) return;
-  const v = velAt(p, pt);
-  if (!G.dead && !G.bailed && src !== 'spike' && ((p.vital && dv > 4.5) || ((p.type === 'ua' || p.type === 'th') && dv > 9))) { for (const a of G.att) releaseAtt(a); }
+  if (G.won || p.gone) return;
+  const v = velAt(p, pt), who = p.who || G.me;
+  if (who === G.me && !G.dead && !G.bailed && src !== 'spike' && ((p.vital && dv > 4.5) || ((p.type === 'ua' || p.type === 'th') && dv > 9))) { for (const a of G.att) releaseAtt(a); }
+  if (who.kind === 'walker' && src !== 'spike' && ((p.vital && dv > 6) || (dv > 10 && p.type !== 'foot' && p.type !== 'shin') || dv > 24)) knock(who, rnd(1.5, 2.6));
   if (dv > p.tough * 0.55) spray(pt.x, pt.y, Math.min(36, Math.round((dv - p.tough * 0.55) * 3)), v.x * 0.3, v.y * 0.3, 2.5 + dv * 0.15, 1.5);
   const over = dv - p.tough; if (over <= 0) return;
   p.hp -= over * p.dmg; addWound(p, pt, over > 5);
@@ -668,49 +982,56 @@ function applyHit(p, dv, pt, src) {
   const cause = { ground: 'impact', crate: 'impact', frame: 'impact', wheel: 'impact', ball: 'ball', crusher: 'crusher', spike: 'spike', shot: 'cannon', spear: 'spear' }[src] || 'impact';
   if (p.type === 'head') {
     if (S.gore && (dv > 17 || (src === 'crusher' && dv > 11))) sever(p, cause === 'impact' ? 'decap' : cause);
-    if (p.hp <= 0) kill(cause === 'impact' ? 'head' : cause);
+    if (p.hp <= 0) kill(cause === 'impact' ? 'head' : cause, who);
   } else if (p.vital) {
-    if (p.hp <= 0) { if (S.gore && dv > 21) sever(p, cause); kill(cause === 'impact' ? 'body' : cause); }
+    if (p.hp <= 0) { if (S.gore && dv > 21) sever(p, cause); kill(cause === 'impact' ? 'body' : cause, who); }
   } else if (p.hp <= 0 && S.gore) sever(p, cause);
 }
 function sawHit(p, h, pt) {
-  if (G.simT - p.sawT < 0.12) return; p.sawT = G.simT; h.blood = Math.min(12, h.blood + 1);
+  if (p.gone || G.simT - p.sawT < 0.12) return; p.sawT = G.simT; h.blood = Math.min(12, h.blood + 1);
   const v = velAt(p, pt);
   spray(pt.x, pt.y, 32, v.x * 0.2, v.y * 0.2, 6, 2); addWound(p, pt, true);
   sfx('crunch', 1); sfx('splat', 1); G.shake = Math.max(G.shake, 0.2);
   if (S.gore) sever(p, 'saw'); else p.hp -= 60;
-  if (p.vital || p.hp <= 0) kill('saw');
+  knock(p.who, 3);
+  if (p.vital || p.hp <= 0) kill('saw', p.who);
 }
 function impale(p, h, pt) {
-  if (G.impales > 7 || !h.body) return; G.impales++;
+  if (G.impales > 7 || !h.body || p.gone) return; G.impales++;
   world.createJoint(pl.WeldJoint({}, h.body, p.body, V(pt.x, pt.y)));
   h.blood = Math.min(12, h.blood + 2);
   spray(pt.x, pt.y, 30, 0, 0, 3.5, 3); addWound(p, pt, true); p.hp -= 60; p.bleed = true;
   G.bleeders.push({ body: p.body, lx: p.body.getLocalPoint(V(pt.x, pt.y)).x, ly: p.body.getLocalPoint(V(pt.x, pt.y)).y, t: 3, rate: 25 });
   sfx('crunch', 1); sfx('splat', 1);
-  if (p.vital || p.type === 'th') kill('spike');
+  knock(p.who, 4);
+  if (p.vital || p.type === 'th') kill('spike', p.who);
 }
 function sever(p, cause) {
+  if (p.gone) return;
+  const who = p.who || G.me, me = who === G.me;
   let J = p.parentJ;
-  if (p.type === 'chest') J = G.pelvis.parentJ;
+  if (p.type === 'chest') J = who.parts.pelvis ? who.parts.pelvis.parentJ : null;
   if (!J || !J.alive) return;
   const an = J.j.getAnchorA(); const ax = an.x, ay = an.y;
-  world.destroyJoint(J.j); J.alive = false; G.limbs++;
+  world.destroyJoint(J.j); J.alive = false; if (me) G.limbs++; markCut(J.pb);
   for (const q of [J.pa, J.pb]) { const l = q.body.getLocalPoint(V(ax, ay)); q.stumps.push({ x: l.x, y: l.y }); G.bleeders.push({ body: q.body, lx: l.x, ly: l.y, t: 3.2, rate: 55 }); }
   const v = J.pb.body.getLinearVelocity();
   spray(ax, ay, 45, v.x * 0.5, v.y * 0.5, 5.5, 2.5);
-  limpTree(J.pb);
+  limpTree(J.pb, who); knock(who, 4);
   sfx('crunch', 1); sfx('splat', 1); G.shake = Math.max(G.shake, 0.22);
-  if (J.name === 'neck') { kill(cause === 'impact' ? 'decap' : cause); G.slow = 0.9; }
-  else if (J.name === 'waist') { kill(cause === 'impact' ? 'halved' : cause); G.slow = 0.7; }
+  if (J.name === 'neck') { kill(cause === 'impact' ? 'decap' : cause, who); if (me) G.slow = 0.9; }
+  else if (J.name === 'waist') { kill(cause === 'impact' ? 'halved' : cause, who); if (me) G.slow = 0.7; }
 }
-function limpTree(p) { for (const J of G.joints) if (J.alive && (J.pa === p || isBelow(J.pa, p))) setLimp(J); }
+function markCut(p) { p.cut = true; for (const c of p.children) if (c.parentJ && c.parentJ.alive) markCut(c); }
+function limpTree(p, who) { for (const J of (who || G.me).joints) if (J.alive && (J.pa === p || isBelow(J.pa, p))) setLimp(J); }
 function isBelow(q, root) { let J = q.parentJ; while (J) { if (J.pa === root) return true; J = J.pa.parentJ; } return false; }
 function setLimp(J) { if (J.limp) return; J.limp = true; J.j.setMaxMotorTorque(J.str * 0.04); J.j.setMotorSpeed(0); }
 function releaseAtt(a) { if (!a.alive) return; a.alive = false; world.destroyJoint(a.j); }
-function kill(cause) {
+function kill(cause, who) {
+  who = who || G.me;
+  if (who !== G.me) { if (who.dead) return; who.dead = true; who.down = 1e9; for (const J of who.joints) if (J.alive) setLimp(J); if (who.npc && G.simT - (who.byMe || -99) < 5) G.kills++; return; }
   if (G.dead || G.won) return;
-  G.dead = true; G.cause = cause; G.endAt = G.simT + 2.0;
+  G.dead = true; who.dead = true; G.cause = cause; G.endAt = G.simT + 2.0;
   for (const J of G.joints) if (J.alive) setLimp(J);
   for (const a of G.att) releaseAtt(a);
 }
@@ -722,11 +1043,11 @@ function explode(h, cause = 'mine') {
     b.applyLinearImpulse(V(dx / d * dv * b.getMass(), dy / d * dv * b.getMass()), p, true); b.applyAngularImpulse(rnd(-1, 1) * b.getMass() * 0.3, true);
   }
   const R2 = 2.6;
-  for (const p of G.partList) {
+  for (const P of G.people) for (const p of P.partList) {
     const q = p.body.getPosition(), d = Math.hypot(q.x - x, q.y - y); if (d > R2) continue; const f = 1 - d / R2;
-    p.hp -= 150 * f; addWound(p, q, true); spray(q.x, q.y, Math.round(25 * f), 0, 4, 6, 3);
+    p.hp -= 150 * f; addWound(p, q, true); spray(q.x, q.y, Math.round(25 * f), 0, 4, 6, 3); knock(P, 3.5);
     if (S.gore && f > 0.38 && Math.random() < 0.75) sever(p, cause);
-    if ((p.vital && p.hp <= 0) || f > 0.7) kill(cause);
+    if ((p.vital && p.hp <= 0) || f > 0.7) kill(cause, P);
   }
   for (const a of G.att) { const q = a.part.body.getPosition(); if (Math.hypot(q.x - x, q.y - y) < 3.4) releaseAtt(a); }
   for (let i = 0; i < 46; i++) { const a = rnd(0.1, Math.PI - 0.1), s = rnd(2, 10); G.fx.push({ type: 'fire', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rnd(0.35, 0.8), max: 0.8, r: rnd(0.15, 0.45) }); }
@@ -745,6 +1066,11 @@ function connected() {
   return G.att.some(a => a.alive && seen.has(a.part));
 }
 function control() {
+  if (G.me && G.me.kind === 'walker') {   // on foot: the scooter idles, the player walks
+    G.jr.setMotorSpeed(0); G.jr.setMaxMotorTorque(0.8);
+    const it = G.me.intent; it.move = IN.fwd - IN.back; it.jump = IN.gas; it.hit = IN.brake; it.run = 0; it.face = 0;
+    if (!G.dead) walkerControl(G.me, it); return;
+  }
   const ok = !G.dead && !G.bailed && !G.won && G.started;
   const gas = ok && IN.gas, brk = (ok && IN.brake) || G.won, lean = ok ? (IN.fwd ? 1 : 0) - (IN.back ? 1 : 0) : 0;
   const w = G.wr.getAngularVelocity() - G.frame.getAngularVelocity();
@@ -773,28 +1099,32 @@ function control() {
     J.j.setMotorSpeed(clamp((tgt - a) * 14, -12, 12));
   }
 }
+function lyingLow(c) {   // the rider is down on the ground (chest or head low, or the scooter upside down)
+  const fa = Math.abs(Math.atan2(Math.sin(G.frame.getAngle()), Math.cos(G.frame.getAngle())));
+  const fp = G.frame.getPosition(), hp = G.head.body.getPosition(), fl = (x, y) => G.solids ? floorY(x, y) : groundY(x);
+  return c.y - fl(c.x, c.y) < 0.75 || hp.y - fl(hp.x, hp.y) < 0.5 || (fa > 2.0 && fp.y - fl(fp.x, fp.y) < 1.0);
+}
 function touching(b) { for (let ce = b.getContactList(); ce; ce = ce.next) { if (ce.contact.isTouching()) { const k = (ce.other.getUserData() || {}).kind; if (k !== 'part' && k !== 'frame' && k !== 'wheel') return true; } } return false; }
 function physStep() {
   for (const h of G.haz) if (h.update && !h.gone) h.update(G.simT);
   for (const O of G.objs) if (O.update) O.update(G.simT);
+  for (const P of G.people) if (P.npc && P.kind === 'walker') { npcThink(P); walkerControl(P, P.intent); }
   control();
   world.step(DT, 10, 6);
   G.simT += DT;
   if (!G.over && !G.won && !G.dead && !G.bailed) G.t = G.simT;
   const inv = 1 / DT;
-  if (S.gore) for (const J of G.joints) { if (!J.alive) continue; const f = J.j.getReactionForce(inv).length(); if (f > J.breakF) G.queue.push(() => { if (J.alive) sever(J.pb, 'impact'); }); }
+  if (S.gore) for (const P of G.people) for (const J of P.joints) { if (!J.alive) continue; const f = J.j.getReactionForce(inv).length(); if (f > J.breakF) G.queue.push(() => { if (J.alive) sever(J.pb, 'impact'); }); }
   for (const a of G.att) { if (!a.alive) continue; const f = a.j.getReactionForce(inv).length(); if (f > a.breakF) releaseAtt(a); }
   for (const [p, hdat] of G.hits) applyHit(p, hdat.dv, hdat.pt, hdat.src);
   G.hits.clear();
   const q = G.queue; G.queue = []; for (const fn of q) fn();
-  if (!G.dead && !G.won) {
+  if (G.sandbox) sandboxStep();
+  else if (!G.dead && !G.won) {
     const c = G.chest.body.getPosition();
     if (c.y < groundY(c.x) - 20) kill('fall');
     else if (!G.bailed && G.started) {
-      const fa = Math.abs(Math.atan2(Math.sin(G.frame.getAngle()), Math.cos(G.frame.getAngle())));
-      const fp = G.frame.getPosition(), hp = G.head.body.getPosition(), fl = (x, y) => G.solids ? floorY(x, y) : groundY(x);
-      const low = c.y - fl(c.x, c.y) < 0.75 || hp.y - fl(hp.x, hp.y) < 0.5 || (fa > 2.0 && fp.y - fl(fp.x, fp.y) < 1.0);
-      G.stuckT = low ? (G.stuckT || 0) + DT : 0;
+      G.stuckT = lyingLow(c) ? (G.stuckT || 0) + DT : 0;
       if (G.stuckT > 1.2) { G.cause = 'crash'; for (const a of G.att) releaseAtt(a); }
       G.idleT = IN.gas && Math.abs(G.frame.getLinearVelocity().x) < 0.35 ? (G.idleT || 0) + DT : 0;
       if (G.idleT > 3.5) { G.cause = 'stuck'; for (const a of G.att) releaseAtt(a); }
@@ -804,7 +1134,7 @@ function physStep() {
     else if (G.started && c.x >= G.finishX && !G.bailed) { G.won = true; G.endAt = G.simT + 1.3; sfx('win'); toast('Finished!');
       const CC = ['#ffd21f', '#ffffff', '#2178c9', '#ff6a2b']; for (let i = 0; i < 70; i++) G.fx.push({ type: 'conf', x: c.x + rnd(-1, 1), y: c.y + 1, vx: rnd(-4, 6), vy: rnd(3, 9), life: rnd(1.2, 2.2), max: 2.2, r: rnd(0.04, 0.08), a: rnd(0, 6), c: CC[i % 4] }); }
   }
-  if (!G.over && G.endAt && G.simT >= G.endAt) showResult();
+  if (!G.over && !G.sandbox && G.endAt && G.simT >= G.endAt) showResult();
 }
 function updateFx(dt) {
   for (const b of G.bleeders) {
@@ -822,7 +1152,7 @@ function updateFx(dt) {
     if (!hit) for (const h of G.haz) { if (h.type === 'spikes' && p.x > h.x0 - 0.1 && p.x < h.x1 + 0.1 && p.y < h.tips[0].y + 0.3 && p.y > h.tips[0].y - 0.1) { h.blood = Math.min(12, h.blood + 0.02); hit = true; gy = p.y; break; } }
     if (hit || p.life <= 0) { if (hit && p.life > 0) addSplat(p.x, gy, p.r * rnd(1.4, 2.6), groundAngle(p.x)); B[i] = B[B.length - 1]; B.pop(); }
   }
-  if (G.grounded && IN.gas && G.started && !G.dead && !G.bailed && G.th.dust && G.fx.length < 400) {
+  if (G.grounded && IN.gas && G.started && !G.dead && !G.bailed && G.me.kind === 'rider' && G.th.dust && G.fx.length < 400) {
     const v = G.frame.getLinearVelocity(), sp = Math.abs(v.x);
     if (sp > 1.5 && Math.random() < dt * (12 + sp * 3)) { const w = G.wr.getPosition(); G.fx.push({ type: 'dust', x: w.x - 0.08, y: w.y - WR * 0.75, vx: -v.x * rnd(0.05, 0.2) - rnd(0.2, 0.7), vy: rnd(0.25, 1.0), life: rnd(0.5, 1.1), max: 1.1, r: rnd(0.05, 0.12) }); }
   }
@@ -888,6 +1218,8 @@ function makeObject(o) {
     for (let i = 0; i < n; i++) { const x = -o.w / 2 + (i + 0.5) * o.w / n, hgt = 0.5 + ((i * 37) % 5) * 0.03;
       b.createFixture(pl.Polygon([V(x - 0.12, 0.02), V(x + 0.12, 0.02), V(x, hgt)]), { friction: 0.6 }); O.tips.push({ x, h: hgt }); }
     b.setUserData({ kind: 'spike', h: O }); O.body = b;
+  } else if (o.k === 'npc') {
+    const P = makePerson(o.x, o.y, { npc: true, outfit: o.u, beh: o.b, sword: !!o.w, dir: o.dir, group: -2 - G.people.length }); P.home = P.wx = o.x; O.person = P;
   } else if (o.k === 'line') {
     const P = o.pts, b = world.createBody({ type: 'static' });
     b.createFixture(pl.Chain(P.map(p => V(p[0], p[1])), false), { friction: 0.9 }); b.setUserData({ kind: 'line', h: O }); O.body = b; G.solids = true;
@@ -922,8 +1254,9 @@ function spearHit(p, q, pt) {   // a spear sticks in the rider
   spray(pt.x, pt.y, 26, v.x * 0.1, v.y * 0.1, 4, 2); addWound(p, pt, true); p.hp -= 30 + sp * 1.5;
   G.bleeders.push({ body: p.body, lx: l.x, ly: l.y, t: 2.5, rate: 22 });
   sfx('crunch', 1); sfx('splat', 0.8); G.shake = Math.max(G.shake, 0.15);
-  if (p.vital && !G.dead && !G.won) for (const a of G.att) releaseAtt(a);
-  if (p.vital && p.hp <= 0) kill('spear'); else if (p.hp <= 0 && S.gore) sever(p, 'spear');
+  if (p.who === G.me && p.vital && !G.dead && !G.won) for (const a of G.att) releaseAtt(a);
+  knock(p.who, 2.5);
+  if (p.vital && p.hp <= 0) kill('spear', p.who); else if (p.hp <= 0 && S.gore) sever(p, 'spear');
 }
 function tntBoom(O) {
   if (O.done || !O.body) return; O.done = true;
@@ -1048,7 +1381,7 @@ function drawFspk(O) {
 }
 function drawObjects(x0, x1) {
   for (const O of G.objs) {
-    const k = O.k; if (k === 'line' || k === 'deco' || k === 'pic') continue;
+    const k = O.k; if (k === 'line' || k === 'deco' || k === 'pic' || k === 'npc') continue;
     if (k === 'cannon' || k === 'spear') { if (O.proj.length || (O.o.x > x0 - 3 && O.o.x < x1 + 3)) drawWeapon(O); continue; }
     if (!O.body) continue; const p = O.body.getPosition(), ext = (O.o.w || (O.o.r || 0.5) * 2) / 2 + 1;
     if (p.x < x0 - ext || p.x > x1 + ext) continue;
@@ -1130,12 +1463,14 @@ const cam = { x: 0, y: 0, z: 40 }; let zoomMul = 1;
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  cam.z = (H > W ? Math.min(W / 9.5, H / 13) : Math.min(W / 16.5, H / 9.2)) * zoomMul;
+  if (state !== 'play') cam.zk = 1; cam.z = baseZoom() * (cam.zk || 1);
   $('#rotate').hidden = !(H > W * 1.15 && W < 700 && state === 'play' && !rotateDismissed);
 }
+const baseZoom = () => (H > W ? Math.min(W / 9.5, H / 13) : Math.min(W / 16.5, H / 9.2)) * zoomMul;
 function camFollow(dt, snap) {
-  const c = G.chest.body.getPosition(), v = G.chest.body.getLinearVelocity();
-  const tx = c.x + clamp(v.x * 0.32, -2.5, 4.5) + (G.endAt ? 0 : 1.2), ty = c.y + (G.endAt ? -1.1 : 0.4);
+  const c = G.chest.body.getPosition(), v = G.chest.body.getLinearVelocity(), walk = state === 'play' && G.me && G.me.kind === 'walker';
+  cam.zk = snap ? (walk ? 1.3 : 1) : lerp(cam.zk || 1, walk ? 1.3 : 1, 1 - Math.exp(-dt * 2)); cam.z = baseZoom() * cam.zk;   // closer on foot
+  const tx = c.x + clamp(v.x * 0.32, -2.5, 4.5) + (G.endAt ? 0 : walk ? 0.8 * G.me.dir : 1.2), ty = c.y + (G.endAt ? -1.1 : 0.4);
   const k = snap ? 1 : 1 - Math.exp(-dt * 3.5);
   cam.x = lerp(cam.x, tx, k); cam.y = lerp(cam.y, ty, snap ? 1 : 1 - Math.exp(-dt * 2.6));
 }
@@ -1374,6 +1709,7 @@ function drawHazards(x0, x1) {
   }
 }
 function drawFinish(front) {
+  if (!isFinite(G.finishX)) return;   // sandbox: no finish line
   const x = G.finishX, gy = groundY(x);
   if (!front) {
     ctx.fillStyle = '#2b2f36'; ctx.fillRect(x - 0.08, gy, 0.16, 4.2);
@@ -1398,6 +1734,15 @@ const PAL = {
   helmet: '#1f2228', helmetLt: '#5b616d', hair: '#3a2416', belt: '#2b1c13', buckle: '#d3cbb7', watch: '#18191c'
 };
 const PALF = {}; for (const k in PAL) PALF[k] = shade(PAL[k], 0.72);
+function mkPal(o) { const F = {}; for (const k in o) F[k] = typeof o[k] === 'string' && o[k][0] === '#' ? shade(o[k], 0.72) : o[k]; o.F = F; return o; }
+const OUTFITS = [   // 0 is the rider; NPCs wear 1-5. hat: 'helmet' or 'hair'
+  { label: 'Rider' },
+  { label: 'Office', skin: '#efc3a0', skinLt: '#fbdcc2', skinDk: '#c08f6c', shirt: '#e8e4dc', shirtLt: '#ffffff', shirtDk: '#a39f97', denim: '#33363d', denimLt: '#50545d', denimDk: '#1e2024', stitch: '#55585f', hair: '#5a3a1e', shoe: '#2a2b2f', shoeDk: '#141518', shoeAcc: '#3a3b40', sole: '#1c1c1e', sock: '#2a2b2f', sockDk: '#141518', hat: 'hair', beard: 0 },
+  { label: 'Builder', shirt: '#f07a1c', shirtLt: '#ff9e4f', shirtDk: '#a54b0c', helmet: '#ffd21f', helmetLt: '#fff09a', denim: '#5b6470', denimLt: '#7e8894', denimDk: '#38404a' },
+  { label: 'Hoodie', skin: '#8d5a3b', skinLt: '#b07a56', skinDk: '#5e3a24', skinLn: '#3e2416', lip: '#6e3d30', shirt: '#2f6b3a', shirtLt: '#4c8f58', shirtDk: '#1d4524', denim: '#5d6068', denimLt: '#80848e', denimDk: '#3b3d43', hair: '#151110', hat: 'hair', beard: 0 },
+  { label: 'Punk', shirt: '#232428', shirtLt: '#3d3f45', shirtDk: '#111214', denim: '#26282c', denimLt: '#3e4148', denimDk: '#141518', hair: '#d8287a', shoeAcc: '#d8287a', hat: 'hair' },
+  { label: 'Sporty', skin: '#c58a62', skinLt: '#e0a982', skinDk: '#95603f', shirt: '#2457b8', shirtLt: '#4a7ee0', shirtDk: '#163a7d', denim: '#e9e7e2', denimLt: '#ffffff', denimDk: '#a9a6a0', stitch: '#9a978f', hair: '#2a1a10', hat: 'hair', beard: 0 }
+].map(o => mkPal(Object.assign({}, PAL, { hat: 'helmet', beard: 1 }, o)));
 const OUTL = 'rgba(30,14,10,.8)';
 // world "up" expressed in the current local frame (works through any rotation and the y flip)
 function upLocal() { const m = ctx.getTransform(), det = m.a * m.d - m.b * m.c || 1; const x = m.c / det, y = -m.a / det, l = Math.hypot(x, y) || 1; return [x / l, y / l]; }
@@ -1594,7 +1939,7 @@ function helmetPath() {
   ctx.quadraticCurveTo(0.08, 0.044, 0.12, 0.05); ctx.closePath();
 }
 function drawHead(p) {
-  const C = PAL, dead = G.dead, hurt = p.hp < 55, u = upLocal();
+  const C = (p.who && p.who.pal) || OUTFITS[0], dead = p.who ? p.who.dead || (p.who === G.me && G.dead) : G.dead, hurt = p.hp < 55, u = upLocal();
   if (!p.stumps.length) {
     ctx.beginPath(); ctx.moveTo(-0.056, -0.06); ctx.lineTo(-0.06, -0.148); ctx.lineTo(0.036, -0.152); ctx.quadraticCurveTo(0.052, -0.11, 0.046, -0.08); ctx.closePath();
     ctx.fillStyle = cylG(u, 0.06, shade(C.skin, 0.9), C.skin, C.skinDk); ctx.fill(); outl();
@@ -1607,10 +1952,12 @@ function drawHead(p) {
   const jaw = ctx.createLinearGradient(0, -0.12, 0, -0.06); jaw.addColorStop(0, 'rgba(90,40,25,.45)'); jaw.addColorStop(1, 'rgba(90,40,25,0)'); ctx.fillStyle = jaw; ctx.fillRect(-0.12, -0.13, 0.26, 0.08);
   ctx.fillStyle = 'rgba(214,110,96,.22)'; ctx.beginPath(); ctx.ellipse(0.07, -0.03, 0.028, 0.02, 0, 0, TAU); ctx.fill();
   // short stubble beard over the jaw, chin and top lip
+  if (C.beard) {
   ctx.beginPath(); ctx.moveTo(0.0, 0.03); ctx.lineTo(0.015, -0.02); ctx.quadraticCurveTo(0.05, -0.04, 0.085, -0.04); ctx.lineTo(0.112, -0.042); ctx.lineTo(0.118, -0.034); ctx.lineTo(0.15, -0.034);
   ctx.lineTo(0.15, -0.13); ctx.lineTo(-0.02, -0.13); ctx.quadraticCurveTo(-0.03, -0.04, -0.016, 0.03); ctx.closePath();
   ctx.fillStyle = 'rgba(58,36,22,.42)'; ctx.fill();
   ctx.fillStyle = 'rgba(40,24,14,.5)'; for (let k = 0; k < 40; k++) { const x = -0.01 + hash(k * 3.1) * 0.12, y = -0.115 + hash(k * 7.7) * 0.09; if (y > -0.02 - x * 0.3) continue; ctx.fillRect(x, y, 0.004, 0.004); }
+  }
   ctx.fillStyle = 'rgba(70,30,20,.25)'; ctx.beginPath(); ctx.ellipse(0.088, 0.022, 0.024, 0.016, 0, 0, TAU); ctx.fill();
   ctx.restore();
   ctx.beginPath(); ctx.moveTo(-0.006, 0.03); ctx.lineTo(0.012, 0.032); ctx.lineTo(0.016, -0.012); ctx.lineTo(0.0, -0.016); ctx.closePath(); ctx.fillStyle = C.hair; ctx.fill();
@@ -1636,12 +1983,19 @@ function drawHead(p) {
     else { ctx.beginPath(); ctx.moveTo(0.106, -0.056); ctx.lineTo(0.09, -0.057); strokeA(C.skinLn, 0.005, 0.9); }
   }
   if (S.gore && (hurt || dead)) { ctx.beginPath(); ctx.moveTo(0.118, -0.033); ctx.quadraticCurveTo(0.116, -0.05, 0.11, -0.07); ctx.quadraticCurveTo(0.112, -0.085, 0.104, -0.1); strokeA('#9a0a12', 0.008, 0.9); }
+  if (C.hat !== 'helmet') {   // short hair instead of a helmet
+    ctx.beginPath(); ctx.moveTo(0.112, 0.055); ctx.bezierCurveTo(0.12, 0.13, 0.03, 0.16, -0.04, 0.142); ctx.bezierCurveTo(-0.11, 0.122, -0.137, 0.05, -0.123, -0.02);
+    ctx.quadraticCurveTo(-0.11, -0.06, -0.085, -0.078); ctx.lineTo(-0.06, -0.03); ctx.quadraticCurveTo(-0.05, 0.03, 0.0, 0.068); ctx.quadraticCurveTo(0.06, 0.082, 0.112, 0.055); ctx.closePath();
+    ctx.fillStyle = C.hair; ctx.fill(); outl();
+    ctx.beginPath(); ctx.moveTo(0.08, 0.1); ctx.quadraticCurveTo(0.0, 0.14, -0.08, 0.1); strokeA('#fff', 0.01, 0.15);
+    facePath(); return;
+  }
   // chin strap, then the helmet: matte black, yellow racing stripe, vents and a soft highlight
   ctx.beginPath(); ctx.moveTo(0.004, 0.02); ctx.quadraticCurveTo(0.02, -0.06, 0.068, -0.112); strokeA('#15161a', 0.009, 1);
   ctx.fillStyle = '#2a2c31'; ctx.fillRect(0.058, -0.12, 0.018, 0.012);
-  helmetPath(); ctx.fillStyle = cylG(u, 0.16, C.helmet, C.helmetLt, '#0b0c0f'); ctx.fill(); outl();
+  helmetPath(); ctx.fillStyle = cylG(u, 0.16, C.helmet, C.helmetLt, shade(C.helmet, 0.4)); ctx.fill(); outl();
   ctx.save(); helmetPath(); ctx.clip();
-  ctx.beginPath(); ctx.moveTo(0.125, 0.07); ctx.bezierCurveTo(0.1, 0.145, -0.04, 0.17, -0.16, 0.045); strokeA('#ffd21f', 0.026, 1);
+  ctx.beginPath(); ctx.moveTo(0.125, 0.07); ctx.bezierCurveTo(0.1, 0.145, -0.04, 0.17, -0.16, 0.045); strokeA(C.helmet === '#ffd21f' ? '#d3121f' : '#ffd21f', 0.026, 1);
   ctx.beginPath(); ctx.moveTo(0.125, 0.057); ctx.bezierCurveTo(0.1, 0.127, -0.04, 0.152, -0.16, 0.032); strokeA('#111', 0.006, 0.6);
   ctx.fillStyle = '#07080a'; for (const [vx, vy, va] of [[0.02, 0.135, -0.1], [-0.05, 0.13, 0.35], [-0.105, 0.098, 0.9]]) { ctx.beginPath(); ctx.ellipse(vx, vy, 0.022, 0.008, va, 0, TAU); ctx.fill(); }
   ctx.beginPath(); ctx.moveTo(0.11, 0.05); ctx.quadraticCurveTo(0.03, 0.03, -0.114, -0.044); strokeA('#3b3f47', 0.018, 1);
@@ -1651,9 +2005,9 @@ function drawHead(p) {
 }
 
 function drawPart(p) {
-  const b = p.body, pos = b.getPosition(), C = p.far ? PALF : PAL;
+  const b = p.body, pos = b.getPosition(), pal = (p.who && p.who.pal) || OUTFITS[0], C = p.far ? pal.F : pal;
   ctx.save(); ctx.translate(pos.x, pos.y); ctx.rotate(b.getAngle());
-  ctx.save();
+  ctx.save(); if (p.mir) ctx.scale(1, -1);   // people facing left are drawn mirrored
   const L2 = p.L / 2;
   if (p.type === 'ua') drawUA(C, L2);
   else if (p.type === 'fa') drawFA(C, L2);
@@ -1664,7 +2018,7 @@ function drawPart(p) {
   else if (p.type === 'chest') { ctx.rotate(-Math.PI / 2); drawChest(C); }
   else if (p.type === 'head') { ctx.rotate(p.drawOff); drawHead(p); }
   // each draw function leaves the part's outline as the current path, so wounds are clipped to it
-  if (p.wounds.length && S.gore) { ctx.save(); ctx.clip(); const r2 = p.type === 'head' ? -p.drawOff : (p.type === 'chest' || p.type === 'pelvis') ? Math.PI / 2 : 0; ctx.rotate(r2);
+  if (p.wounds.length && S.gore) { ctx.save(); ctx.clip(); const r2 = p.type === 'head' ? -p.drawOff : (p.type === 'chest' || p.type === 'pelvis') ? Math.PI / 2 : 0; ctx.rotate(r2); if (p.mir) ctx.scale(1, -1);
     for (const w of p.wounds) { ctx.fillStyle = 'rgba(110,0,8,.55)'; ctx.beginPath(); ctx.arc(w.x, w.y, w.r * 1.5, 0, TAU); ctx.fill();
       ctx.fillStyle = '#6a0008'; ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, TAU); ctx.fill(); ctx.fillStyle = '#b3121d'; ctx.beginPath(); ctx.arc(w.x + w.r * 0.2, w.y + w.r * 0.2, w.r * 0.55, 0, TAU); ctx.fill();
       ctx.fillStyle = 'rgba(255,170,170,.45)'; ctx.beginPath(); ctx.arc(w.x + w.r * 0.35, w.y + w.r * 0.35, w.r * 0.18, 0, TAU); ctx.fill(); }
@@ -1762,6 +2116,23 @@ function drawShadow() {   // soft contact shadow under the scooter, fading as it
   const g = ctx.createRadialGradient(0, 0, 0, 0, 0, w); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, w, 0, TAU); ctx.fill(); ctx.restore();
 }
+const BODY_ORDER = ['uaF', 'faF', 'thF', 'shF', 'ftF', 'pelvis', 'chest', 'head', 'thN', 'shN', 'ftN'];
+function drawPerson(P, x0, x1) {   // someone on foot (or a fallen rider): far limbs first, the sword under the near arm
+  const pp = P.parts.pelvis && P.parts.pelvis.body.getPosition(); if (pp && x0 != null && (pp.x < x0 - 6 || pp.x > x1 + 6)) return;
+  for (const n of BODY_ORDER) if (P.parts[n]) drawPart(P.parts[n]);
+  drawSword(P); if (P.parts.uaN) drawPart(P.parts.uaN); if (P.parts.faN) drawPart(P.parts.faN);
+}
+function drawSword(P) {
+  const sw = P.sword; if (!sw) return; const b = sw.body, p = b.getPosition(); ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(b.getAngle());
+  const g = ctx.createLinearGradient(0, -0.024, 0, 0.024); g.addColorStop(0, '#6d757f'); g.addColorStop(0.45, '#f4f7fa'); g.addColorStop(0.6, '#b7bfc8'); g.addColorStop(1, '#59616b');
+  ctx.beginPath(); ctx.moveTo(0.12, -0.022); ctx.lineTo(1.02, -0.02); ctx.lineTo(1.13, 0); ctx.lineTo(1.02, 0.02); ctx.lineTo(0.12, 0.022); ctx.closePath(); ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1 / cam.z; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0.16, 0); ctx.lineTo(0.95, 0); strokeA('rgba(60,66,74,.7)', 0.008, 1);
+  if (sw.blood > 0 && S.gore) { ctx.fillStyle = 'rgba(140,4,12,.85)'; const k = Math.min(1, sw.blood / 4); ctx.beginPath(); ctx.moveTo(1.13 - 0.7 * k, -0.02); ctx.lineTo(1.02, -0.02); ctx.lineTo(1.13, 0); ctx.lineTo(1.02, 0.02); ctx.lineTo(1.13 - 0.45 * k, 0.021); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = '#b08a2e'; ctx.fillRect(0.08, -0.075, 0.04, 0.15); ctx.fillStyle = '#4a2c18'; ctx.fillRect(-0.075, -0.018, 0.16, 0.036);
+  ctx.fillStyle = '#b08a2e'; ctx.beginPath(); ctx.arc(-0.085, 0, 0.026, 0, TAU); ctx.fill();
+  ctx.restore();
+}
 function drawRider() {
   const P = G.parts;
   for (const n of ['thF', 'shF', 'ftF', 'pelvis', 'chest', 'head', 'thN', 'shN', 'ftN', 'uaN', 'faN']) drawPart(P[n]);
@@ -1795,9 +2166,9 @@ function render() {
   drawObjects(x0, x1);
   drawShadow();
   drawBeam();
-  drawPart(G.parts.uaF); drawPart(G.parts.faF);
-  drawScooter();
-  drawRider();
+  for (const P of G.people) if (P !== G.me) drawPerson(P, x0, x1);
+  if (G.me.kind === 'rider') { drawPart(G.parts.uaF); drawPart(G.parts.faF); drawScooter(); drawRider(); drawSword(G.me); }
+  else { drawScooter(); drawPerson(G.me); }
   drawParticles();
   drawDecor(2, x0, x1);
   drawFinish(true);
@@ -1817,7 +2188,8 @@ function renderLevels() {
   const n = myLevels().length;
   $('#levels').innerHTML = LEVELS.map((L, i) => { const b = S.best[i]; const th = THEMES[L.theme];
     return `<button class="lv" data-i="${i}" style="--th:${th.top}"><span class="n">Level ${i + 1}</span><span class="t">${L.name}</span><span class="d">${L.blurb}</span><span class="bst${b ? '' : ' no'}">${b ? 'Best ' + fmt(b) : 'Not finished yet'}</span></button>`; }).join('') +
-    `<button class="lv mk" data-make="1"><span class="n">Level Maker</span><span class="t">Build your own</span><span class="d">Make a level, test it, share the link.</span><span class="bst${n ? '' : ' no'}">${n ? n + ' saved' : 'Nothing saved yet'}</span></button>`;
+    `<button class="lv mk" data-make="1"><span class="n">Level Maker</span><span class="t">Build your own</span><span class="d">Make a level, test it, share the link.</span><span class="bst${n ? '' : ' no'}">${n ? n + ' saved' : 'Nothing saved yet'}</span></button>` +
+    `<button class="lv sb" data-sandbox="1"><span class="n">Sandbox</span><span class="t">Roam free</span><span class="d">Ride or walk any map. Add people, grab a sword.</span><span class="bst">No finish line</span></button>`;
 }
 function setToggles() {
   $('#tGore').setAttribute('aria-pressed', S.gore); $('#tGore').textContent = 'Blood & gore: ' + (S.gore ? 'On' : 'Off');
@@ -1825,17 +2197,22 @@ function setToggles() {
 }
 let toastT = 0; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1100); }
 function isTouch() { return matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window; }
+const KEYS_RIDE = $('#keys').innerHTML, KEYS_SB = '<kbd>←</kbd><kbd>→</kbd> walk &nbsp;<kbd>↑</kbd> jump &nbsp;<kbd>F</kbd> hit &nbsp;<kbd>E</kbd> on/off scooter &nbsp;<kbd>P</kbd> add person &nbsp;<kbd>Q</kbd> sword';
 function startLevel(i) {
-  audioInit(); buildLevel(i); camFollow(0, true);
+  audioInit(); buildLevel(i);
   state = 'play'; G.started = true;
+  if (G.sandbox) sandboxInit();
+  camFollow(0, true);
   $('#menu').hidden = true; $('#result').hidden = true; $('#hud').hidden = false;
-  $('#pads').hidden = !isTouch(); $('#keys').hidden = isTouch() || i !== 0; $('#ed').hidden = true;
-  $('#hudLvl').replaceChildren(el('b', '', i < 0 ? '★' : String(i + 1)), i < 0 ? CUSTOM.name : LEVELS[i].name);
+  $('#pads').hidden = !isTouch(); $('#keys').hidden = isTouch() || (i !== 0 && !G.sandbox); $('#ed').hidden = true;
+  $('#keys').innerHTML = G.sandbox ? KEYS_SB : KEYS_RIDE;
+  $('#hudLvl').replaceChildren(el('b', '', G.sandbox ? 'Sandbox' : i < 0 ? '★' : String(i + 1)), i < 0 ? CUSTOM.name : LEVELS[i].name);
+  sbButtons();
   for (const k in IN) IN[k] = 0; document.querySelectorAll('.pad').forEach(b => b.classList.remove('on'));
-  resize(); toast('Go!');
+  resize(); toast(G.sandbox ? 'Roam free!' : 'Go!');
 }
 function showMenu() {
-  state = 'menu'; buildLevel(menuSel); camFollow(0, true);
+  SANDBOX = null; state = 'menu'; buildLevel(menuSel); camFollow(0, true); sbButtons();
   $('#menu').hidden = false; $('#result').hidden = true; $('#hud').hidden = true; $('#pads').hidden = true; $('#keys').hidden = true; $('#rotate').hidden = true;
   renderLevels(); setToggles();
 }
@@ -1855,12 +2232,17 @@ function showResult() {
 }
 $('#levels').addEventListener('click', e => { const b = e.target.closest('.lv'); if (!b) return;
   if (b.dataset.make) { myLevels().length ? showMine() : openEditor(newLevel(), null); return; }
+  if (b.dataset.sandbox) { showSandbox(); return; }
   menuSel = +b.dataset.i; startLevel(menuSel); });
 $('#tGore').addEventListener('click', () => { S.gore = !S.gore; store.set('gore', S.gore); setToggles(); });
 $('#tSound').addEventListener('click', () => { S.sound = !S.sound; store.set('sound', S.sound); audioInit(); if (master) master.gain.value = S.sound ? 0.55 : 0; setToggles(); });
 $('#bRestart').addEventListener('click', () => startLevel(G.idx));
 function leavePlay() { if (G.idx < 0 && ED.testing) edBack(); else { menuSel = Math.max(0, G.idx); showMenu(); } }
 $('#bMenu').addEventListener('click', leavePlay);
+function sbHop() { if (state !== 'play' || !G.sandbox || G.dead) return; if (G.me.kind === 'rider') hopOff(false, true); else hopOn(); }
+function sbSpawn() { if (state !== 'play' || !G.sandbox) return; if (G.people.length > 30) { toast('That is a crowd already'); return; } const c = G.chest.body.getPosition(); spawnNPC(c.x + 6 * (G.me.kind === 'walker' ? G.me.dir : 1)); }
+function sbSword() { if (state !== 'play' || !G.sandbox || G.dead) return; if (G.me.sword) dropSword(G.me); else giveSword(G.me); if (SANDBOX) SANDBOX.sword = !!G.me.sword; sbButtons(); }
+$('#bHop').addEventListener('click', sbHop); $('#bSpawn').addEventListener('click', sbSpawn); $('#bSword').addEventListener('click', sbSword);
 $('#rRetry').addEventListener('click', () => startLevel(G.idx));
 $('#rNext').addEventListener('click', () => {
   if (G.idx < 0) { if (ED.testing) edBack(); else openEditor(ED.shared, ED.shared && ED.shared.id || null); return; }
@@ -1878,12 +2260,16 @@ addEventListener('keydown', e => {
     else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') { cam.x += (e.code === 'ArrowLeft' ? -3 : 3) / zoomMul; e.preventDefault(); }
     return;
   }
+  if (state === 'play' && G.sandbox && !e.repeat) {
+    if (e.code === 'KeyE') { sbHop(); return; } if (e.code === 'KeyP') { sbSpawn(); return; } if (e.code === 'KeyQ') { sbSword(); return; }
+  }
+  if (state === 'play' && G.sandbox && (e.code === 'KeyF' || e.code === 'Space')) { IN.brake = 1; e.preventDefault(); return; }
   if (KEYS[e.code]) { IN[KEYS[e.code]] = 1; if (state === 'play') e.preventDefault(); }
   else if (e.code === 'KeyR' && state === 'play') startLevel(G.idx);
   else if (e.code === 'Escape' && state === 'play') leavePlay();
   else if ((e.code === 'Enter' || e.code === 'Space') && state === 'play' && G.over) { (G.idx >= 0 && G.won && G.idx < LEVELS.length - 1) ? $('#rNext').click() : startLevel(G.idx); e.preventDefault(); }
 });
-addEventListener('keyup', e => { if (KEYS[e.code]) IN[KEYS[e.code]] = 0; });
+addEventListener('keyup', e => { if (KEYS[e.code]) IN[KEYS[e.code]] = 0; if (e.code === 'KeyF' || e.code === 'Space') IN.brake = 0; });
 addEventListener('blur', () => { for (const k in IN) IN[k] = 0; });
 document.querySelectorAll('.pad').forEach(b => {
   const k = b.dataset.k, ids = new Set();
@@ -1929,9 +2315,10 @@ const OBJ = {   // free-placed objects; extra flags: m material, f fixed, fl fli
   fspk:   { label: 'Spike strip', def: { w: 2, a: 0 }, props: [['w', 'Width', 0.5, 40, 0.1, ' m'], ANG] },
   line:   { label: 'Drawn ground', def: {}, props: [] },
   deco:   { label: 'Picture', def: { d: 'tree', s: 1, a: 0, fl: 0, ly: 1, t: '' }, props: [['s', 'Size', 0.2, 6, 0.05, '×'], ANG] },
-  pic:    { label: 'Your picture', def: { s: 3, a: 0, ly: 1 }, props: [['s', 'Width', 0.3, 60, 0.1, ' m'], ANG] }
+  pic:    { label: 'Your picture', def: { s: 3, a: 0, ly: 1 }, props: [['s', 'Width', 0.3, 60, 0.1, ' m'], ANG] },
+  npc:    { label: 'Person', def: { u: 1, b: 'stand', w: 0, dir: -1 }, props: [] }
 };
-const LIMIT = { pieces: 500, length: 20000, haz: 300, obj: 800, pts: 400, imgBytes: 5e6 };
+const LIMIT = { pieces: 500, length: 20000, haz: 300, obj: 800, pts: 400, imgBytes: 5e6, people: 40 };
 let CUSTOM = null;
 const ED = { lvl: null, def: null, sel: null, hist: [], histKey: '', dirty: false, changed: false, id: null, testing: false, shared: null, cam: null, focus: null,
   ptrs: new Map(), drag: null, tab: 'track', drawMode: false, stroke: null, fileFor: null };
@@ -1988,6 +2375,7 @@ function cleanLevel(o, allowImgs) {   // the only way level data gets in: known 
     if ('ly' in Z.def) q.ly = z.ly === 0 || z.ly === 2 ? z.ly : 1;
     if (z.k === 'deco') { q.d = own(DECO, z.d) ? z.d : 'tree'; q.t = String(z.t || '').slice(0, 24); }
     if (z.k === 'pic') { if (!own(lv.imgs, z.i)) continue; q.i = z.i; }
+    if (z.k === 'npc') { if (lv.obj.filter(o => o.k === 'npc').length >= LIMIT.people) continue; q.u = Math.round(num(z.u, 1, 5, 1)); q.b = own(BEHAVIOURS, z.b) ? z.b : 'stand'; q.w = z.w ? 1 : 0; q.dir = z.dir === 1 ? 1 : -1; }
     lv.obj.push(q);
   }
   if (own(lv.imgs, o.bg)) lv.bg = o.bg;
@@ -2066,7 +2454,7 @@ function guardLeave(next) {   // ask before throwing away unsaved editor changes
 /* opening, testing and leaving the editor */
 function openEditor(lv, id) {
   closeDialog();
-  ED.lvl = cleanLevel(lv, true) || newLevel(); ED.id = id || null; ED.sel = null; ED.hist = []; ED.histKey = ''; ED.changed = false; ED.testing = false; edSetDraw(false);
+  SANDBOX = null; ED.lvl = cleanLevel(lv, true) || newLevel(); ED.id = id || null; ED.sel = null; ED.hist = []; ED.histKey = ''; ED.changed = false; ED.testing = false; edSetDraw(false);
   state = 'edit'; zoomMul = 0.7; resize(); edRebuild(false); cam.x = 14; cam.y = 1.6;
   for (const s of ['#menu', '#result', '#hud', '#pads', '#keys', '#rotate']) $(s).hidden = true;
   $('#ed').hidden = false; edTools(); edPanel(); edSyncBar();
@@ -2089,6 +2477,7 @@ function edSave() {
   if (!store.set('mine', list.slice(0, 60))) { toast(hasPics(clean) ? 'Not enough room: use fewer or smaller pictures' : 'Could not save here'); return false; }
   ED.id = rec.id; ED.changed = false; toast('Saved'); return true;
 }
+function edSandbox() { edSetDraw(false); ED.cam = { x: cam.x, y: cam.y, z: zoomMul }; SANDBOX = { foot: false, sword: false, people: 0 }; playCustom(ED.lvl, true); }
 function edTest() {
   if (!ED.lvl.track.length && !ED.lvl.obj.length) { toast('Add some track first'); return; }
   edSetDraw(false); ED.cam = { x: cam.x, y: cam.y, z: zoomMul }; playCustom(ED.lvl, true);
@@ -2098,7 +2487,7 @@ function playCustom(lv, testing) {
   $('#ed').hidden = true; zoomMul = 1; CUSTOM = customDef(lv); startLevel(-1);
 }
 function edBack() {
-  state = 'edit'; ED.testing = false;
+  state = 'edit'; ED.testing = false; SANDBOX = null;
   for (const s of ['#menu', '#result', '#hud', '#pads', '#keys', '#rotate']) $(s).hidden = true;
   zoomMul = ED.cam ? ED.cam.z : 0.7; resize(); edRebuild(false); if (ED.cam) { cam.x = ED.cam.x; cam.y = ED.cam.y; }
   $('#ed').hidden = false; edTools(); edPanel(); edSyncBar();
@@ -2111,12 +2500,13 @@ const TOOLS = {
   track: [['p:flat', 'Flat'], ['p:up', 'Uphill'], ['p:down', 'Downhill'], ['p:hills', 'Bumps'], ['p:ramp', 'Ramp'], ['p:gap', 'Gap'], ['p:spikepit', 'Spike pit']],
   hazards: [['o:fspk', 'Spike strip'], ['h:spikes', 'Spikes on track'], ['h:mine', 'Mine'], ['h:saw', 'Saw'], ['h:msaw', 'Moving saw'], ['h:crate', 'Crate'], ['h:ball', 'Wrecking ball'], ['h:crusher', 'Crusher']],
   weapons: [['o:cannon', 'Cannon'], ['o:spear', 'Spear gun'], ['o:tnt', 'Exploding barrel']],
+  people: [['n:stand', 'Person'], ['n:chase', 'Sword fighter'], ['n:wander', 'Wanderer'], ['n:flee', 'Scaredy cat'], ['s:try', 'Try it in sandbox']],
   blocks: [['o:box', 'Box'], ['o:plank', 'Plank'], ['o:circle', 'Ball'], ['o:wedge', 'Wedge'], ['o:pad', 'Bouncy pad'], ['o:ice', 'Ice block'], ['o:wall', 'Wall']],
   pictures: [['d:arrow', 'Arrow sign'], ['d:warn', 'Warning sign'], ['d:skull', 'Skull sign'], ['d:text', 'Text sign'], ['d:tree', 'Tree'], ['d:pine', 'Pine tree'], ['d:rock', 'Rock'], ['d:cone', 'Cone'], ['d:lamp', 'Street lamp'], ['u:pic', 'Your picture…'], ['u:bg', 'Background picture…']],
   draw: [['x:draw', 'Draw ground']],
   goal: [['f', 'Finish line']]
 };
-const TAB_NAMES = { track: 'Track', hazards: 'Hazards', weapons: 'Weapons', blocks: 'Blocks', pictures: 'Pictures', draw: 'Draw', goal: 'Finish' };
+const TAB_NAMES = { track: 'Track', hazards: 'Hazards', weapons: 'Weapons', people: 'People', blocks: 'Blocks', pictures: 'Pictures', draw: 'Draw', goal: 'Finish' };
 function edTools() {
   $('#edTabs').innerHTML = Object.keys(TOOLS).map(t => `<button class="tab" type="button" role="tab" data-tab="${t}" aria-selected="${t === ED.tab}">${TAB_NAMES[t]}</button>`).join('');
   $('#edItems').innerHTML = TOOLS[ED.tab].map(([a, l]) => a === 'x:draw'
@@ -2139,6 +2529,8 @@ $('#edItems').addEventListener('click', e => {
     else edAddObj(k);
   }
   else if (t === 'd') edAddObj('deco', { d: k, t: k === 'text' ? 'Good luck!' : '' });
+  else if (t === 'n') { if (ED.lvl.obj.filter(o => o.k === 'npc').length >= LIMIT.people) toast('That is the most people a level can have'); else edAddObj('npc', { b: k, w: k === 'chase' ? 1 : 0, u: 1 + Math.floor(Math.random() * 5) }); }
+  else if (t === 's') edSandbox();
   else if (t === 'u') { if (k === 'bg' && ED.lvl.bg) dialog('Background picture', 'Use a different picture, or go back to the scenery photo?', [{ label: 'Choose another', pri: true, fn: () => edPickFile('bg') }, { label: 'Remove it', fn: () => { edChange(); ED.lvl.bg = null; edTools(); } }, { label: 'Cancel' }]); else edPickFile(k); }
   else if (t === 'x') edSetDraw(!ED.drawMode);
   else { edChange(); ED.lvl.fin = r2(clamp(cam.x, 4, trackEnd() + 6)); ED.sel = { t: 'f', i: 0 }; edPanel(); }
@@ -2159,7 +2551,9 @@ function edAddHaz(k, extra) {
 }
 function edAddObj(k, extra) {   // new objects appear in the middle of the view, sitting on the ground
   if (ED.lvl.obj.length >= LIMIT.obj) { toast('That is the most things a level can have'); return; }
-  edChange(); const o = Object.assign({ k }, JSON.parse(JSON.stringify(OBJ[k].def)), extra), x = r2(cam.x), gy = groundY(x);
+  edChange(); const o = Object.assign({ k }, JSON.parse(JSON.stringify(OBJ[k].def)), extra); let x = r2(cam.x);
+  if (k === 'npc') while (ED.lvl.obj.some(q => q.k === 'npc' && Math.abs(q.x - x) < 0.9)) x = r2(x + 1);   // people side by side, not inside each other
+  const gy = groundY(x);
   const hgt = k === 'box' || k === 'wedge' ? o.h : k === 'circle' ? o.r * 2 : k === 'cannon' ? 0.5 : k === 'spear' ? 0.36 : k === 'tnt' ? 0.84 : 0;
   o.x = x; o.y = r2(k === 'pic' ? gy + 1.6 : gy + hgt / 2 + (hgt ? 0.01 : 0));
   ED.lvl.obj.push(o); ED.sel = { t: 'o', i: ED.lvl.obj.length - 1 }; edPanel();
@@ -2187,7 +2581,7 @@ function selTitle() {
   const s = ED.sel, it = selItem(); if (!s) return ''; if (s.t === 'f') return 'Finish line'; if (!it) return '';
   if (s.t === 'p') return it.k === 'gap' && it.s ? 'Spike pit' : PIECES[it.k].label;
   if (s.t === 'h') return it.k === 'saw' && it.a ? 'Moving saw' : HAZ[it.k].label;
-  return it.k === 'deco' ? DECO[it.d].label : it.k === 'box' && it.m === 'bouncy' ? 'Bouncy pad' : OBJ[it.k].label;
+  return it.k === 'deco' ? DECO[it.d].label : it.k === 'box' && it.m === 'bouncy' ? 'Bouncy pad' : it.k === 'npc' ? (it.w ? 'Person with a sword' : 'Person') : OBJ[it.k].label;
 }
 function selProps() { const s = ED.sel, it = selItem(); return !it ? [] : s.t === 'p' ? PIECES[it.k].props : s.t === 'h' ? HAZ[it.k].props : OBJ[it.k].props; }
 const fmtv = (v, st) => st >= 1 ? String(Math.round(v)) : st >= 0.1 ? v.toFixed(1) : v.toFixed(2);
@@ -2206,6 +2600,8 @@ function edPanel() {
     if ('f' in it) extra += `<button class="eb" type="button" data-act="fix" aria-pressed="${!!it.f}">${it.f ? 'Fixed in place' : 'Loose: it falls'}</button>`;
     if ('fl' in it && it.d !== 'text') extra += `<button class="eb" type="button" data-act="flip" aria-pressed="${!!it.fl}">Flip</button>`;
     if ('ly' in it) extra += `<div class="chips">${[['0', 'Behind ground'], ['1', 'Normal'], ['2', 'In front']].map(([v, l]) => chip('ly', v, l, String(it.ly) === v)).join('')}</div>`;
+    if (it.k === 'npc') extra += `<div class="chips">${[1, 2, 3, 4, 5].map(v => chip('outfit', v, OUTFITS[v].label, it.u === v)).join('')}</div><div class="chips">${Object.keys(BEHAVIOURS).map(b => chip('beh', b, BEHAVIOURS[b], it.b === b)).join('')}</div>` +
+      `<button class="eb" type="button" data-act="nsword" aria-pressed="${!!it.w}">Sword: ${it.w ? 'Yes' : 'No'}</button><button class="eb" type="button" data-act="face">Faces ${it.dir > 0 ? 'right' : 'left'}</button>`;
   }
   const text = s.t === 'o' && it.k === 'deco' && it.d === 'text' ? `<label class="prop"><span>Text</span><input class="txt" data-txt="1" maxlength="24" value="${esc(it.t)}" autocomplete="off"></label>` : '';
   P.innerHTML = `<div class="ph"><h3>${selTitle()}</h3><button class="eb x" type="button" data-act="close" aria-label="Close">×</button></div>` + text +
@@ -2234,6 +2630,10 @@ $('#edPanel').addEventListener('click', e => {
   else if (a === 'fix') it.f = it.f ? 0 : 1;
   else if (a === 'flip') it.fl = it.fl ? 0 : 1;
   else if (a === 'ly') it.ly = +b.dataset.v;
+  else if (a === 'outfit') it.u = +b.dataset.v;
+  else if (a === 'beh') it.b = b.dataset.v;
+  else if (a === 'nsword') it.w = it.w ? 0 : 1;
+  else if (a === 'face') it.dir = it.dir > 0 ? -1 : 1;
   edPanel();
 });
 $('#edTheme').innerHTML = Object.keys(THEMES).map(k => `<option value="${k}">${THEME_NAMES[k] || k}</option>`).join('');
@@ -2301,6 +2701,27 @@ function showShare() {
   acts.push({ label: 'Close' });
   dialog('Share your level', wrap, acts);
 }
+function showSandbox() {   // pick a map and how to start
+  const c = Object.assign({ map: 'L0', foot: false, sword: true, people: 1 }, store.get('sandbox', {})), wrap = el('div', 'mine');
+  const sel = el('select', 'eb sbsel'); sel.setAttribute('aria-label', 'Map');
+  LEVELS.forEach((L, i) => sel.append(new Option(`${i + 1}. ${L.name}`, 'L' + i)));
+  for (const lv of myLevels()) sel.append(new Option('★ ' + lv.name, 'M' + lv.id));
+  sel.value = [...sel.options].some(o => o.value === c.map) ? c.map : 'L0';
+  const row = (key, opts) => { const r = el('div', 'chips');
+    for (const [v, l] of opts) { const b = el('button', 'chip', l); b.type = 'button'; b.setAttribute('aria-pressed', c[key] === v);
+      b.addEventListener('click', () => { c[key] = v; for (const x of r.children) x.setAttribute('aria-pressed', x === b); }); r.append(b); }
+    return r; };
+  const lab = el('label', 'prop'); lab.append(el('span', '', 'Map'), sel);
+  wrap.append(lab, row('foot', [[false, 'Start on the scooter'], [true, 'Start on foot']]), row('sword', [[true, 'With a sword'], [false, 'No sword']]),
+    row('people', [[0, 'No people'], [1, 'Some people'], [2, 'Lots of people']]),
+    el('p', 'pnote', 'No finish line and no timer. Fall off and you get up and walk; die and you come back nearby. People in your own levels come along too.'));
+  dialog('Sandbox', wrap, [{ label: 'Play', pri: true, fn: () => { c.map = sel.value; store.set('sandbox', c); startSandbox(c); } }, { label: 'Close' }]);
+}
+function startSandbox(c) {
+  SANDBOX = Object.assign({}, c); ED.testing = false;
+  if (c.map[0] === 'M') { const lv = myLevels().find(o => 'M' + o.id === c.map); if (lv) { ED.shared = lv; CUSTOM = customDef(lv); startLevel(-1); return; } }
+  menuSel = clamp(parseInt(c.map.slice(1), 10) || 0, 0, LEVELS.length - 1); startLevel(menuSel);
+}
 function checkLink() {
   const m = /^#lvl=([\w-]+)$/.exec(location.hash); if (!m) return;
   const lv = lvlFromCode(m[1]); if (!lv) { toast('That level link is broken'); return; }
@@ -2326,6 +2747,7 @@ function objBox(o) {   // local extents [x0, x1, y0, y1] and whether they turn w
   if (o.k === 'cannon') return [-0.6, 0.6, -0.3, 0.6, false];
   if (o.k === 'spear') return [-0.45, 0.45, -0.25, 0.5, false];
   if (o.k === 'tnt') return [-0.3, 0.3, -0.42, 0.42, true];
+  if (o.k === 'npc') return [-0.35, 0.35, 0, 1.9, false];
   if (o.k === 'fspk') return [-o.w / 2 - 0.1, o.w / 2 + 0.1, -0.1, 0.6, true];
   if (o.k === 'deco') { const N = DECO[o.d]; return [-N.w / 2 * o.s, N.w / 2 * o.s, 0, N.h * o.s, true]; }
   const [w, h] = picSize(o); return [-w / 2, w / 2, -h / 2, h / 2, true];
@@ -2455,7 +2877,7 @@ function frame(now) {
     if (n >= 10) acc = 0;
     updateFx(dt * scale); camFollow(dt);
     if (eng && AC) { const sp = Math.abs(G.wr.getAngularVelocity()); const tgt = S.sound && !G.dead ? (IN.gas ? 0.05 : 0.02) : 0; eng.g.gain.setTargetAtTime(tgt, AC.currentTime, 0.08); eng.o.frequency.setTargetAtTime(45 + sp * 1.4, AC.currentTime, 0.05); eng.o2.frequency.setTargetAtTime(68 + sp * 2.1, AC.currentTime, 0.05); }
-    hudT -= dt; if (hudT <= 0) { $('#hudTime').textContent = fmt(G.t); $('#hudProg').style.width = clamp(G.chest.body.getPosition().x / G.finishX * 100, 0, 100) + '%'; hudT = 0.1; }
+    hudT -= dt; if (hudT <= 0) { $('#hudTime').textContent = G.sandbox ? G.kills + ' KO' : fmt(G.t); $('#hudProg').style.width = clamp(G.chest.body.getPosition().x / G.finishX * 100, 0, 100) + '%'; hudT = 0.1; }
   } else if (eng && AC) eng.g.gain.setTargetAtTime(0, AC.currentTime, 0.1);
   if (state === 'menu') { cam.x += dt * 0.6; }
   if (state === 'edit' && ED.dirty) edRebuild(true);
@@ -2464,7 +2886,8 @@ function frame(now) {
 }
 resize(); showMenu(); checkLink(); requestAnimationFrame(frame);
 window.__SM = { get world() { return world; }, cam, setZoom(m) { zoomMul = m; resize(); }, start: startLevel, step(n) { for (let i = 0; i < n; i++) physStep(); updateFx(n * DT); camFollow(n * DT); }, IN, get G() { return G; }, menu: showMenu, render, LEVELS, groundY: x => groundY(x),
-  ed: { open: lv => openEditor(lv || newLevel(), null), get lvl() { return ED.lvl; }, get sel() { return ED.sel; }, code: lvlCode, decode: lvlFromCode, newLevel, setCustom: lv => { CUSTOM = customDef(cleanLevel(lv, true)); }, toScreen: (x, y) => toScreen(x, y), anchor: i => hazAnchor(ED.lvl.haz[i], i) } };
+  ed: { open: lv => openEditor(lv || newLevel(), null), get lvl() { return ED.lvl; }, get sel() { return ED.sel; }, code: lvlCode, decode: lvlFromCode, newLevel, setCustom: lv => { CUSTOM = customDef(cleanLevel(lv, true)); }, toScreen: (x, y) => toScreen(x, y), anchor: i => hazAnchor(ED.lvl.haz[i], i) },
+  pp: { make: (x, F, o) => makePerson(x, F, o || {}), spawn: (x, o) => spawnNPC(x, o), hopOff: () => hopOff(), hopOn: () => hopOn(), sword: P => giveSword(P || G.me), sandbox: c => startSandbox(c), floorY: (x, y) => floorY(x, y) } };
 }
 </script>
 </body>

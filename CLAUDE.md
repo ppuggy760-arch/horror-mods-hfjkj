@@ -3,16 +3,18 @@
 A Happy Wheels–style ragdoll game: a jointed 2D human rides an electric scooter through 7 levels of
 spikes, saw blades, mines, wrecking balls and crushers. Limbs can be torn off, there is blood, and
 the run ends when the rider dies or comes off the scooter. Players can also build, save and share their own
-levels in the Level Maker, with blocks, weapons, drawn ground and their own pictures.
+levels in the Level Maker, with blocks, weapons, drawn ground, their own pictures and people (NPCs). Sandbox mode
+has no finish: ride or walk any map, get on and off the scooter, add people and fight them with swords.
 
 ## Layout
 
-- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 2,470 lines). No build step.
+- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 2,900 lines). No build step.
 - `vendor/planck.min.js` — planck.js 1.4.2 (a JavaScript port of Box2D), MIT, see `vendor/LICENSE-planck.txt`.
 - `assets/bg/*.jpg` — one photo panorama strip per theme; `assets/tex/*.jpg` — 512 px photo textures.
   All CC0 from Poly Haven, listed in `assets/CREDITS.md` (about 2.5 MB in total).
 - `tools/level-check.mjs` — headless test that drives the real game and checks every level can be finished.
-- `tools/maker-check.mjs` — headless test of the Level Maker and every kind of free object (`npm run check:maker`).
+- `tools/maker-check.mjs` — headless test of the Level Maker, every kind of free object, people and sandbox mode
+  (`npm run check:maker`).
 - `tools/make-assets.py` — rebuilds `assets/` from the Poly Haven originals (crop, resize, colour grade).
 - Website files: `manifest.webmanifest`, `.nojekyll`, `assets/icon*.{svg,png}`, `assets/apple-touch-icon.png`,
   `assets/social.jpg` (see "Website" below).
@@ -33,7 +35,8 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 | game state | `buildLevel(idx)`, `groundY(x)`, `groundAngle(x)`, the global `G` for the current run |
 | hazards | `makeHazard(spec)`: spikes, mine, saw, crate, ball (wrecking ball), crusher |
 | scooter + rider | `makeScooter`, `makeRider`, `ik` (2-bone IK used only to pose the rider at spawn) |
-| contacts | `onBegin` (mines), `onPostSolve` (impacts, saws, spikes) |
+| people | everyone as a "person": `JDEF`, `makePerson` (someone on foot), `riderPerson`, `setPlayer`, `walkerControl`, `npcThink`, swords (`giveSword`, `swordHit`), and sandbox mode (`SANDBOX`, `hopOff`, `hopOn`, `spawnNPC`, `sandboxStep`, `respawn`, `sbButtons`) |
+| contacts | `onBegin` (mines), `onPreSolve` (the scooter rolls over people who are down; swords pass through scooters), `onPostSolve` (impacts, saws, spikes, swords) |
 | gore | `applyHit`, `sawHit`, `impale`, `sever`, `kill`, `explode`, blood `spray`, wounds, splats |
 | simulation | `control()` (motor, lean, assists, pose motors), `physStep()`, `updateFx(dt)` |
 | objects | Level Maker things placed freely: `MATS`, `DECO`, `makeObject`, weapons (`objFire`, `spearHit`), `tntBoom`, `floorY`, `surfAngle`, and their drawing |
@@ -50,10 +53,12 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
   contact handlers only record things (`G.hits`, `G.queue`); joints and bodies are created or destroyed
   after `world.step` in `physStep()`.
 - The rider and scooter all use `filterGroupIndex: -1`, so they never collide with each other
-  (and loose limbs never hit the scooter). Everything else collides normally.
+  (and loose limbs never hit the scooter). Each NPC has its own negative group (−2, −3, …), so people collide
+  with each other and with the scooter but not with themselves. A sword shares its owner's group.
+  Everything else collides normally.
 - Body `userData.kind` identifies things in contacts: `ground`, `part`, `frame`, `wheel`, `spike`,
   `mine`, `saw`, `crate`, `ball`, `crusher`, and from the Level Maker `block` (blocks and weapon bases),
-  `line` (drawn ground), `shot` (cannonball), `spear`, `tnt`.
+  `line` (drawn ground), `shot` (cannonball), `spear`, `tnt`, and `sword`.
 
 ### Scooter
 Frame body (deck + stem, ~10 kg) and two wheels (radius `WR = 0.2`) on `WheelJoint`s (16 Hz suspension).
@@ -166,7 +171,51 @@ scooter is short, so it flips backwards easily without these.
   WebP where supported) and kept as data URLs in `lv.imgs` (up to 5 MB per level), with `lv.bg` naming the
   background. `cleanLevel(o, allowImgs)` only accepts `data:image/png|jpeg|webp;base64` from localStorage, never from
   a link; `lvlCode()` leaves pictures out. Undo snapshots skip `imgs`. If localStorage is full, Save says so.
-- Limits: 500 track pieces, 20 km of track, 300 hazards, 800 objects, 400 points per drawn line.
+- `npc` (a person): `u` outfit 1–5 (`OUTFITS`: Office, Builder, Hoodie, Punk, Sporty; 0 is the player), `b` behaviour
+  (`BEHAVIOURS`: `stand`, `wander`, `chase`, `flee`), `w` 1 = sword, `dir` ±1 facing; (x, y) is where the feet stand.
+  `makeObject` builds it with `makePerson`; it is drawn with the people, not by `drawObjects`.
+- Limits: 500 track pieces, 20 km of track, 300 hazards, 800 objects (of which 40 people), 400 points per drawn line.
+
+## People and sandbox
+
+- Everyone is a person (`G.people`); `G.me` is the player. In built-in levels `G.people` holds only the rider, so
+  nothing below changes their physics. A person has `parts`, `partList`, `joints`, `J` (joints by name), `att`
+  (scooter attachments), `kind` (`rider` on the scooter or `walker` on foot), `dir`, `down`, `dead`, `npc`, `pal`.
+  Every part has `p.who`, so `applyHit`, `sawHit`, `impale`, `sever`, `kill(cause, who)` and `explode` work for anyone.
+  `G.parts`, `G.joints`, `G.att`, `G.chest` and friends always point at `G.me`'s (`setPlayer`).
+- People on foot are active ragdolls (`walkerControl`): torques hold pelvis (700) and chest (380) upright, a spring
+  holds the pelvis at standing height over `floorY`, a horizontal force walks them (3.2 m/s, 4.6 running), and the
+  joint motors play a walk cycle around the standing angles `J.st` from `standPose()`. Jump: 4.3 m/s up (~0.8 m).
+- Facing the other way rebuilds the body mirrored (`rebuildPerson`: angles θ → π − θ, joint reference and limits
+  negated, `p.mir` flips the drawing); hp and wounds are kept. Only an intact person can turn, and not while another
+  standing person is within 0.9 m (2.1 m with a sword), because the rebuilt body or sword would appear inside them.
+- `knock(P, t)`: the helpers let go for t seconds, then they get up over 1.3 s (`P.rise`) if `canStand(P)`.
+  Knocked by a vital hit over 6 m/s, any non-leg hit over 10 m/s (feet and shins land jumps), a sword hit, a saw, or a
+  steady shove from a moving scooter or a rider's lance (`P.push` > 12, so a lance never props up a standing person).
+  Walking into a still sword or a parked scooter does not count.
+- Swords (`giveSword`): a dynamic body welded to the near hand, blade 1 m. Riding, it points forward like a lance;
+  on foot it is held raised (ready), and HIT plays an overhead chop (wind up 0.15 s, strike to level at chest height;
+  the tip passes 1.1–1.6 m in front at ~13 m/s). `onPostSolve` queues `swordHit` when the relative speed is over
+  3.2 m/s and the sword itself moves over 3 m/s (walking into a still blade does nothing): damage `(speed − 3) × 13`,
+  knock down (the player gets up sooner), cut off a head over 7.5 m/s or a limb over 6.5 m/s. NPCs swing 1.7× less
+  often than the player. Swords pass through scooters (`onPreSolve`), so they reach the rider instead of shoving
+  the scooter away.
+- `npcThink` sets each NPC's `intent` (move, run, jump, hit, face): `chase` comes within reach (1.35 m with a sword,
+  the middle of the chop) or until its sword or body touches you or your scooter (`touchT`), then swings; `flee` runs
+  when you are within 9 m, `stand` turns to face you, `wander` strolls ±6 m around home.
+- Sandbox (`SANDBOX` = `{ map, foot, sword, people }` from the menu dialog, remembered in `store` `sandbox`):
+  `G.sandbox`, `G.finishX = Infinity`, no timer or result card. `sandboxStep` replaces the win/lose checks: a crash
+  (`lyingLow` for 1.2 s) or losing hold for 1.3 s puts you on foot; dying respawns you on the first `goodSpot`
+  (level, no hazard or pit within reach, nobody in the way: `spotBusy`) from 1.5 m behind `G.safeX` after 2.6 s (the old
+  body stays as an NPC corpse). `G.safeX` is only recorded away from hazards and pits. `spawnNPC` uses `goodSpot` too.
+  `hopOff(quiet, stepOff)` stands you just behind the scooter (or the nearest clear spot, `clearSpot`); `hopOn`
+  rebuilds the scooter upright with you on it, and if the scooter is more than 2.4 m away it comes to you
+  (`hopProblem` says why you can't: still down, or a limb missing). `G.kills` counts NPCs who die within 5 s of being hit by you,
+  your scooter or your sword (`P.byMe`). The camera zooms in 1.3× on foot.
+- Controls on foot: `IN.fwd`/`IN.back` walk, `IN.gas` jumps, `IN.brake` hits; keys E (on/off), P (add person),
+  Q (sword), F or Space (hit). `sbButtons()` shows the HUD buttons and relabels the touch pads.
+- Cost: each person is 13 bodies. 15 people take about 0.8 ms per physics step on a desktop; keep the caps (40 per
+  level, about 30 added in a sandbox).
 
 ## Gore and damage
 
@@ -187,6 +236,7 @@ scooter is short, so it flips backwards easily without these.
 `kill(cause)` → dead, result shown 2 s later. Not connected → bailed, result after 2.4 s. Lying on the
 ground for 1.2 s (`crash`) or holding gas without moving for 3.5 s (`stuck`) releases the rider.
 Falling 20 m below the terrain → `fall`. Win when the chest passes `G.finishX`. Death messages are in `CAUSES`.
+In sandbox none of this ends the run: `sandboxStep` puts you on foot or respawns you instead (see above).
 
 ## Making levels
 
@@ -220,13 +270,15 @@ Rules of thumb that came out of testing:
 
 `window.__SM` exposes: `start(i)`, `step(n)` (advance n physics steps), `IN` (set `gas`, `brake`,
 `back`, `fwd` to 1/0), `G` (current run), `world`, `cam`, `setZoom(m)`, `render()`, `menu()`,
-`LEVELS`, `groundY(x)`.
+`LEVELS`, `groundY(x)`, the editor hooks in `ed`, and `pp` for people: `sandbox(cfg)`, `spawn(x, o)`,
+`make(x, feetY, o)`, `hopOff()`, `hopOn()`, `sword(P)`, `floorY(x, y)`.
 
 ```
 npm install
 npx playwright install chromium     # once
 npm run check        # ~5 s: gas-only and geometry runs for every level
 npm run check:full   # a few minutes: also finds a working timing for every saw, ball and crusher
+npm run check:maker  # about a minute: Level Maker, objects, people, swords and sandbox
 ```
 Use `--levels 2,4` to check some levels and `--shots` to save screenshots to `test-output/`.
 Background photos load on demand, so a screenshot taken right after `start(i)` may still show the drawn

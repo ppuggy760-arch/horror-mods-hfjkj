@@ -279,23 +279,93 @@ const store = {
 const S = { gore: store.get('gore', true), sound: store.get('sound', true), best: store.get('best', {}) };
 
 /* ---------------- audio (synthesised) ---------------- */
-let AC = null, master = null, eng = null, noiseBuf = null; const lastSfx = {};
+// Real recordings (CC0, from Freesound; assets/sfx.js is built by tools/make-sounds.py) played with Web Audio. They
+// load after the first tap; until then (or if they can't be decoded) the old synthesised sounds play instead.
+// sfx(type, vol, pan) plays one sound, a random variant at a slightly random pitch; sfxAt(type, x, y, vol) plays one
+// at a place in the world, quieter the further it is from the camera and panned left or right. Loops (engine, tyres,
+// saw, laser hum) run all the time at zero volume, and audioTick() sets their volume and speed every frame.
+let AC = null, master = null, eng = null, noiseBuf = null, voices = 0, sndLog = null; const lastSfx = {}, BUF = {}, LOOP = {}, lastVar = {};   // sndLog: test hook, a list of what played
+const SFX_GAIN = { splat: 0.55, crunch: 0.85, thud: 0.7, hit: 0.65, clang: 0.5, boom: 1, cannon: 0.9, twang: 0.6, swish: 0.45, slash: 0.7,
+  clash: 0.55, step: 0.3, slam: 0.85, win: 0.6, spark: 0.55, zap: 0.4, pew: 0.45 };
+const SFX_GAP = { thud: 0.14, crunch: 0.1, splat: 0.09, hit: 0.08, boom: 0.25, slam: 0.15, cannon: 0.12, win: 3, step: 0.06, spark: 0.12 };   // seconds between two of the same, so a tumbling body is not a drum roll
+const LOOP_NAMES = ['engine', 'roll', 'saw', 'hum'];
+const SYNTH_ALIAS = { hit: 'thud', slash: 'crunch', clash: 'clang', slam: 'thud', spark: 'clang', pew: 'twang', zap: 'twang', swish: null, step: null };
 function audioInit() {
   if (AC) { if (AC.state === 'suspended') AC.resume().catch(() => {}); return; }
   try {
     AC = new (window.AudioContext || window.webkitAudioContext)();
     master = AC.createGain(); master.gain.value = S.sound ? 0.55 : 0; master.connect(AC.destination);
-    const o = AC.createOscillator(), o2 = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();
+    const o = AC.createOscillator(), o2 = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain();   // synthesised engine, until the recording loads
     o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 600; g.gain.value = 0;
     o.connect(f); o2.connect(f); f.connect(g); g.connect(master); o.start(); o2.start();
     eng = { o, o2, f, g };
     const len = AC.sampleRate; noiseBuf = AC.createBuffer(1, len, AC.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    loadSfx();
   } catch (e) { AC = null; }
 }
-function sfx(type, vol = 1) {
-  if (!AC || !S.sound || !noiseBuf) return;
-  const t = AC.currentTime; if (lastSfx[type] && t - lastSfx[type] < 0.07) return; lastSfx[type] = t;
+function loadSfx() {   // a <script> rather than fetch(), so it also works when the game is opened from a file
+  const go = () => { const D = window.SM_SFX; if (!D || !AC) return;
+    for (const k in D) { BUF[k] = BUF[k] || []; for (const u of D[k]) {
+      const bin = atob(u.slice(u.indexOf(',') + 1)), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+      const done = b => { if (!b) return; b.off = leadIn(b); BUF[k].push(b); if (LOOP_NAMES.includes(k) && !LOOP[k]) startLoop(k, b); };
+      try { const pr = AC.decodeAudioData(a.buffer, done, () => {}); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
+    } }
+  };
+  if (window.SM_SFX) go(); else { const sc = document.createElement('script'); sc.src = 'assets/sfx.js'; sc.onload = go; document.head.appendChild(sc); }
+}
+function leadIn(b) {   // skip the silence an MP3 starts with, so hits are not late
+  const d = b.getChannelData(0), n = Math.min(d.length, b.sampleRate * 0.2) | 0; let i = 0; while (i < n && Math.abs(d[i]) < 0.004) i++;
+  return Math.max(0, i / b.sampleRate - 0.002);
+}
+function startLoop(k, b) {
+  const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = b; src.loop = true; g.gain.value = 0;
+  src.connect(g); g.connect(master); src.start(); LOOP[k] = { src, g };
+}
+function sfx(type, vol = 1, pan = 0) {
+  if (!AC || !S.sound || vol < 0.03) return; if (sndLog) sndLog.push(type);
+  const t = AC.currentTime; if (lastSfx[type] && t - lastSfx[type] < (SFX_GAP[type] || 0.07)) return; lastSfx[type] = t;
+  const bs = BUF[type]; if (!bs || !bs.length) return synthSfx(type, vol);
+  if (voices > 24) return;   // phones: never more than this many at once
+  let i = (Math.random() * bs.length) | 0; if (bs.length > 1 && i === lastVar[type]) i = (i + 1) % bs.length; lastVar[type] = i;
+  const b = bs[i], src = AC.createBufferSource(), g = AC.createGain(); src.buffer = b; src.playbackRate.value = rnd(0.93, 1.07);
+  g.gain.value = Math.min(1.6, vol * (SFX_GAIN[type] || 0.6)); src.connect(g); let out = g;
+  if (pan && AC.createStereoPanner) { const pn = AC.createStereoPanner(); pn.pan.value = clamp(pan, -1, 1); g.connect(pn); out = pn; }
+  out.connect(master); voices++; src.onended = () => { voices--; }; src.start(t, b.off || 0);
+}
+function camGain(x, y) {   // 1 at the middle of the screen, fading with distance
+  const hw = (W || 800) / cam.z / 2, d = Math.hypot(x - cam.x, y - cam.y); return 1 / (1 + (d / (hw * 1.1)) ** 2);
+}
+function sfxAt(type, x, y, vol = 1) { const hw = (W || 800) / cam.z / 2; sfx(type, vol * camGain(x, y), clamp((x - cam.x) / hw, -1, 1) * 0.6); }
+function audioTick(dt) {   // every frame: loop volumes and speeds, and sounds that come from watching the game (sound only, no physics)
+  if (!AC) return; const t = AC.currentTime, play = state === 'play' && S.sound && G && G.frame;
+  const set = (k, v, rate) => { const L = LOOP[k]; if (!L) return; L.g.gain.setTargetAtTime(play ? v : 0, t, 0.07); if (rate) L.src.playbackRate.setTargetAtTime(rate, t, 0.07); };
+  if (eng) eng.g.gain.setTargetAtTime(0, t, 0.08);
+  if (!play) { for (const k of LOOP_NAMES) set(k, 0); return; }
+  const fr = G.frame, fp = fr.getPosition(), sp = Math.abs(G.wr.getAngularVelocity()) * WR, ground = touching(G.wr) || touching(G.wf), riding = G.me && G.me.kind === 'rider' && !G.dead;
+  const near = camGain(fp.x, fp.y), gas = riding && IN.gas;
+  if (LOOP.engine) set('engine', near * (gas ? 0.3 : riding ? 0.05 + Math.min(0.12, sp * 0.012) : 0), 0.62 + Math.min(1.05, sp / 12));   // motor whine climbs with speed
+  else if (eng) { eng.g.gain.setTargetAtTime(riding ? (gas ? 0.05 : 0.02) : 0, t, 0.08); eng.o.frequency.setTargetAtTime(45 + sp / WR * 1.4, t, 0.05); eng.o2.frequency.setTargetAtTime(68 + sp / WR * 2.1, t, 0.05); }
+  set('roll', near * (ground ? Math.min(0.5, sp * 0.045) : 0), 0.7 + Math.min(0.9, sp / 16));   // tyres on the ground
+  let sawG = 0, humG = 0;
+  for (const h of G.haz) {
+    if (h.type === 'saw' && h.body && !h.gone) { const q = h.body.getPosition(); sawG = Math.max(sawG, camGain(q.x, q.y)); }
+    if (h.type === 'crusher' && h.body) { const ph = ((G.simT / h.period + h.phase) % 1 + 1) % 1; if (h.sndP != null && h.sndP < 0.5 && ph >= 0.5) sfxAt('slam', h.x, h.bot, 1.1); h.sndP = ph; }
+  }
+  for (const O of G.objs) if (O.beam) { const b = O.beam, hw = (W || 800) / cam.z / 2, d = segDist(cam.x, cam.y, [b[0], b[1]], [b[2], b[3]]); humG = Math.max(humG, 1 / (1 + (d / (hw * 0.8)) ** 2)); }
+  set('saw', sawG * 0.32); set('hum', humG * 0.3);
+  for (const P of G.people) {   // footsteps: one every 0.78 m walked
+    if (P.kind !== 'walker' || P.dead || P.down > 0 || !P.onG || !P.parts.pelvis) { if (P) P.stepD = 0.5; continue; }
+    const q = P.parts.pelvis.body.getPosition(), v = Math.abs(P.parts.pelvis.body.getLinearVelocity().x);
+    P.stepD = v < 0.4 ? 0.5 : (P.stepD || 0) + v * dt; if (P.stepD > 0.78) { P.stepD = 0; sfxAt('step', q.x, q.y - 1, P === G.me ? 1 : 0.7); }
+  }
+  const vy = fr.getLinearVelocity().y;   // the scooter landing
+  if (ground && !G.sndGround && (G.sndVy || 0) < -3.5) { const k = clamp(-(G.sndVy) / 9, 0.3, 1); sfxAt('clang', fp.x, fp.y, k * 0.7); sfxAt('thud', fp.x, fp.y, k * 0.6); }
+  G.sndGround = ground; G.sndVy = vy;
+}
+function synthSfx(type, vol) {   // the old synthesised sounds, used until the recordings have loaded
+  type = SYNTH_ALIAS[type] !== undefined ? SYNTH_ALIAS[type] : type; if (!type || !noiseBuf) return;
+  const t = AC.currentTime;
   const src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   src.buffer = noiseBuf; src.connect(f); f.connect(g); g.connect(master);
   let dur = 0.2;
@@ -748,7 +818,7 @@ function walkerControl(P, it) {
     pel.applyForceToCenter(V(P.mass * clamp((it.move * (it.run ? 4.6 : 3.2) - v.x) * 8, -28, 28) * k, 0), true);
     if (it.jump && T - P.jumpT > 0.7 && P.rise > 0.8) { P.jumpT = T; for (const q of P.partList) if (!q.cut) q.body.applyLinearImpulse(V(0, q.mass * 4.3), q.body.getWorldCenter(), true); }
   } else pel.applyForceToCenter(V(P.mass * clamp((it.move * 3.2 - v.x) * 2.5, -8, 8) * k, 0), true);
-  if (it.hit && T - P.swingT > (P.sword ? 0.7 : 0.5) * (P.npc ? 1.7 : 1) && P.J.shN && P.J.shN.alive) { P.swingT = T; sfx('twang', 0.25); }
+  if (it.hit && T - P.swingT > (P.sword ? 0.7 : 0.5) * (P.npc ? 1.7 : 1) && P.J.shN && P.J.shN.alive) { P.swingT = T; const q = ch.getPosition(); sfxAt('swish', q.x, q.y, P.sword ? 1 : 0.55); }
   const want = it.move ? Math.sign(it.move) : it.face || 0;
   const crowd = () => G.people.some(Q => Q !== P && !Q.dead && Q.down <= 0 && Q.kind === 'walker' && Q.parts.pelvis && Math.abs(Q.parts.pelvis.body.getPosition().x - pp.x) < (P.sword ? 2.1 : 0.9) && Math.abs(Q.parts.pelvis.body.getPosition().y - pp.y) < 1.5);
   if (want && want !== P.dir && onG && T - P.turnT > 0.35 && P.rise > 0.9 && intact(P) && !crowd()) {   // turning rebuilds the body, so not on top of someone
@@ -808,11 +878,11 @@ function swordHit(p, sw, pt, rel) {   // a sword meets someone else's body part 
   if (p.gone || p.who === sw.who || G.won || G.simT - (p.swT || -9) < 0.2) return; p.swT = G.simT;
   const who = p.who, v = velAt(p, pt);
   sw.blood = Math.min(10, sw.blood + 1); spray(pt.x, pt.y, Math.min(34, 8 + rel * 3), v.x * 0.2, v.y * 0.2, 4.5, 1.8); addWound(p, pt, rel > 6);
-  sfx('crunch', clamp(rel / 8, 0.4, 1)); sfx('splat', 0.7); G.shake = Math.max(G.shake, 0.12);
+  sfxAt('slash', pt.x, pt.y, clamp(rel / 8, 0.5, 1.2)); sfxAt('splat', pt.x, pt.y, 0.5); G.shake = Math.max(G.shake, 0.12);
   p.hp -= (rel - 3) * 13;
   if (who === G.me && who.kind === 'rider' && p.vital && !G.dead) for (const a of G.att) releaseAtt(a);
   knock(who, who === G.me ? rnd(0.8, 1.3) : rnd(1.8, 3));   // you get up sooner than they do
-  if (S.gore && (p.type === 'head' ? rel > 7.5 : !p.vital && (rel > 6.5 || p.hp <= 0))) sever(p, 'sword');
+  if (S.gore && (p.type === 'head' ? rel > 7.5 : !p.vital && (rel > 6.5 || p.hp <= 0))) { sever(p, 'sword'); sfxAt('crunch', pt.x, pt.y, 0.9); }
   if (p.vital && p.hp <= 0) kill('sword', who);
 }
 
@@ -920,13 +990,15 @@ function onPreSolve(c) {   // the scooter (and you on it) roll over people who a
   for (const [u, o] of [[a, b], [b, a]]) if (ride(u) && o.kind === 'part' && o.part.who !== G.me && (o.part.who.down > 0 || o.part.who.dead)) c.setEnabled(false);
   for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && (o.kind === 'frame' || o.kind === 'wheel')) c.setEnabled(false);   // swords pass the scooter and reach the rider
 }
+const METALLIC = { sword: 1, saw: 1, crusher: 1, spike: 1, frame: 1, wheel: 1, ball: 1, shot: 1, spear: 1, mine: 1, laser: 1 };
 function onPostSolve(c, imp) {
   const fa = c.getFixtureA(), fb = c.getFixtureB(); if (fa.isSensor() || fb.isSensor()) return;
   const a = udOf(fa), b = udOf(fb), n = imp.normalImpulses; const tot = (n[0] || 0) + (n[1] || 0);
-  const sawFx = (u, o) => { if (u.kind === 'saw' && (o.kind === 'frame' || o.kind === 'wheel')) { if (Math.random() < 0.3) { const wm = c.getWorldManifold(null); const p = wm && wm.points[0]; if (p) sparks(p.x, p.y, 3); sfx('clang', 0.6); } } };
+  const sawFx = (u, o) => { if (u.kind === 'saw' && (o.kind === 'frame' || o.kind === 'wheel')) { if (Math.random() < 0.3) { const wm = c.getWorldManifold(null); const p = wm && wm.points[0]; if (p) { sparks(p.x, p.y, 3); sfxAt('clang', p.x, p.y, 0.6); } } } };
   sawFx(a, b); sawFx(b, a);
   if (a.kind === 'tnt' && tot > 40) tntBoom(a.h); if (b.kind === 'tnt' && tot > 40) tntBoom(b.h);
-  for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && o.kind === 'part' && o.part.who !== u.who) u.S.touchT = G.simT;   // close enough to fight (the scooter does not count: walk up to it)
+  for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && o.kind === 'part' && o.part.who !== u.who) u.S.touchT = G.simT;
+  for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && tot > 1.2 && METALLIC[o.kind]) { const wm = c.getWorldManifold(null), q0 = wm && wm.points[0]; if (q0) { sfxAt('clash', q0.x, q0.y, clamp(tot / 8, 0.3, 1)); if (tot > 4) sparks(q0.x, q0.y, 4); } }   // blade on metal   // close enough to fight (the scooter does not count: walk up to it)
   for (const [u, o] of [[a, b], [b, a]]) if (u.kind === 'sword' && o.kind === 'part' && o.part.who !== u.who && !o.part.gone) {   // swords cut at speed
     const wm = c.getWorldManifold(null), q0 = wm && wm.points[0]; if (!q0) continue;
     const vs = u.S.body.getLinearVelocityFromWorldPoint(q0), vp = o.part.body.getLinearVelocityFromWorldPoint(q0), rel = Math.hypot(vs.x - vp.x, vs.y - vp.y);
@@ -980,7 +1052,8 @@ function applyHit(p, dv, pt, src) {
   if (dv > p.tough * 0.55) spray(pt.x, pt.y, Math.min(36, Math.round((dv - p.tough * 0.55) * 3)), v.x * 0.3, v.y * 0.3, 2.5 + dv * 0.15, 1.5);
   const over = dv - p.tough; if (over <= 0) return;
   p.hp -= over * p.dmg; addWound(p, pt, over > 5);
-  sfx(over > 5 ? 'crunch' : 'thud', clamp(over / 6, 0.35, 1)); if (over > 3) sfx('splat', 0.6);
+  const hv = clamp(over / 6, 0.35, 1.1), hs = src === 'part' || src === 'sword' ? 'hit' : src === 'ball' || src === 'crusher' ? 'slam' : src === 'frame' || src === 'wheel' || src === 'saw' ? 'clang' : 'thud';
+  sfxAt(hs, pt.x, pt.y, hv); if (over > 5) sfxAt('crunch', pt.x, pt.y, hv); if (over > 3) sfxAt('splat', pt.x, pt.y, 0.6);
   G.shake = Math.max(G.shake, Math.min(0.25, over * 0.03));
   const cause = { ground: 'impact', crate: 'impact', frame: 'impact', wheel: 'impact', ball: 'ball', crusher: 'crusher', spike: 'spike', shot: 'cannon', spear: 'spear' }[src] || 'impact';
   if (p.type === 'head') {
@@ -994,7 +1067,7 @@ function sawHit(p, h, pt) {
   if (p.gone || G.simT - p.sawT < 0.12) return; p.sawT = G.simT; h.blood = Math.min(12, h.blood + 1);
   const v = velAt(p, pt);
   spray(pt.x, pt.y, 32, v.x * 0.2, v.y * 0.2, 6, 2); addWound(p, pt, true);
-  sfx('crunch', 1); sfx('splat', 1); G.shake = Math.max(G.shake, 0.2);
+  sfxAt('crunch', pt.x, pt.y, 1); sfxAt('splat', pt.x, pt.y, 1); G.shake = Math.max(G.shake, 0.2);
   if (S.gore) sever(p, 'saw'); else p.hp -= 60;
   knock(p.who, 3);
   if (p.vital || p.hp <= 0) kill('saw', p.who);
@@ -1005,7 +1078,7 @@ function impale(p, h, pt) {
   h.blood = Math.min(12, h.blood + 2);
   spray(pt.x, pt.y, 30, 0, 0, 3.5, 3); addWound(p, pt, true); p.hp -= 60; p.bleed = true;
   G.bleeders.push({ body: p.body, lx: p.body.getLocalPoint(V(pt.x, pt.y)).x, ly: p.body.getLocalPoint(V(pt.x, pt.y)).y, t: 3, rate: 25 });
-  sfx('crunch', 1); sfx('splat', 1);
+  sfxAt('slash', pt.x, pt.y, 1); sfxAt('splat', pt.x, pt.y, 1); sfxAt('crunch', pt.x, pt.y, 0.6);
   knock(p.who, 4);
   if (p.vital || p.type === 'th') kill('spike', p.who);
 }
@@ -1021,7 +1094,7 @@ function sever(p, cause) {
   const v = J.pb.body.getLinearVelocity();
   spray(ax, ay, 45, v.x * 0.5, v.y * 0.5, 5.5, 2.5);
   limpTree(J.pb, who); knock(who, 4);
-  sfx('crunch', 1); sfx('splat', 1); G.shake = Math.max(G.shake, 0.22);
+  sfxAt('crunch', ax, ay, 1); sfxAt('splat', ax, ay, 1); G.shake = Math.max(G.shake, 0.22);
   if (J.name === 'neck') { kill(cause === 'impact' ? 'decap' : cause, who); if (me) G.slow = 0.9; }
   else if (J.name === 'waist') { kill(cause === 'impact' ? 'halved' : cause, who); if (me) G.slow = 0.7; }
 }
@@ -1057,7 +1130,7 @@ function explode(h, cause = 'mine') {
   for (let i = 0; i < 26; i++) { const a = rnd(0.3, Math.PI - 0.3), s = rnd(0.5, 3); G.fx.push({ type: 'smoke', x: x + rnd(-0.4, 0.4), y: y + rnd(0, 0.6), vx: Math.cos(a) * s, vy: Math.sin(a) * s + 1, life: rnd(1.2, 2.4), max: 2.4, r: rnd(0.35, 0.8) }); }
   for (let i = 0; i < 14; i++) G.fx.push({ type: 'debris', x, y, vx: rnd(-7, 7), vy: rnd(4, 12), life: rnd(0.8, 1.6), max: 1.6, r: rnd(0.04, 0.09), a: rnd(0, 6) });
   G.fx.push({ type: 'ring', x, y, life: 0.35, max: 0.35, r: 0.2 });
-  G.flash = 1; G.shake = 0.6; sfx('boom', 1);
+  G.flash = 1; G.shake = 0.6; sfxAt('boom', x, y, 1.3);
   world.destroyBody(h.body); h.body = null; h.gone = true;
   for (const O of G.objs) if (O.k === 'tnt' && !O.done && O.body) { const q = O.body.getPosition(); if (Math.hypot(q.x - x, q.y - y) < 3.5) tntBoom(O); }   // chain reactions
 }
@@ -1221,6 +1294,14 @@ function makeObject(o) {
     for (let i = 0; i < n; i++) { const x = -o.w / 2 + (i + 0.5) * o.w / n, hgt = 0.5 + ((i * 37) % 5) * 0.03;
       b.createFixture(pl.Polygon([V(x - 0.12, 0.02), V(x + 0.12, 0.02), V(x, hgt)]), { friction: 0.6 }); O.tips.push({ x, h: hgt }); }
     b.setUserData({ kind: 'spike', h: O }); O.body = b;
+  } else if (o.k === 'laser' || o.k === 'lspin') {   // the emitter is a small static sensor; the beam is cast in laserUpdate
+    const b = world.createBody({ type: 'static', position: V(o.x, o.y), angle: o.k === 'laser' ? ang : 0 });
+    b.createFixture(o.k === 'laser' ? pl.Box(0.25, 0.15) : pl.Circle(0.24), { isSensor: true }); b.setUserData({ kind: 'laser', h: O });   // not solid: a gate on the track must not trip the scooter
+    Object.assign(O, { body: b, ang, mz: o.k === 'laser' ? 0.27 : 0.26, on: false, beam: null, bang: ang, update: T => laserUpdate(O, T) });
+  } else if (o.k === 'lturret') {
+    const b = world.createBody({ type: 'static', position: V(o.x, o.y) });
+    b.createFixture(pl.Box(0.35, 0.25), { friction: 0.6 }); b.setUserData({ kind: 'block', h: O });
+    Object.assign(O, { body: b, pv: { x: o.x, y: o.y + 0.38 }, aim: Math.PI, bolts: [], fired: -9, sees: false, update: T => turretUpdate(O, T) }); G.solids = true;
   } else if (o.k === 'npc') {
     const P = makePerson(o.x, o.y, { npc: true, outfit: o.u, beh: o.b, sword: !!o.w, dir: o.dir, group: -2 - G.people.length }); P.home = P.wx = o.x; O.person = P;
   } else if (o.k === 'line') {
@@ -1248,7 +1329,7 @@ function objFire(O, T) {   // weapons: tidy old projectiles, keep spears pointin
   b.setLinearVelocity(V(dx * o.v, dy * o.v)); O.proj.push(q); O.fired = T;
   for (let i = 0; i < (cn ? 14 : 5); i++) G.fx.push({ type: cn ? 'fire' : 'smoke', x: mx, y: my, vx: dx * rnd(1, 5) + rnd(-1, 1), vy: dy * rnd(1, 5) + rnd(-1, 1), life: rnd(0.15, 0.4), max: 0.4, r: cn ? rnd(0.1, 0.25) : rnd(0.05, 0.12) });
   if (cn) for (let i = 0; i < 6; i++) G.fx.push({ type: 'smoke', x: mx, y: my, vx: dx * rnd(0.5, 2), vy: dy * rnd(0.5, 2) + 0.5, life: rnd(0.8, 1.5), max: 1.5, r: rnd(0.2, 0.4) });
-  sfx(cn ? 'cannon' : 'twang', 0.8);
+  sfxAt(cn ? 'cannon' : 'twang', mx, my, 1);
 }
 function spearHit(p, q, pt) {   // a spear sticks in the rider
   if (!q.b || q.stuck) return; q.stuck = true;
@@ -1256,7 +1337,7 @@ function spearHit(p, q, pt) {   // a spear sticks in the rider
   world.createJoint(pl.WeldJoint({}, q.b, p.body, V(pt.x, pt.y)));
   spray(pt.x, pt.y, 26, v.x * 0.1, v.y * 0.1, 4, 2); addWound(p, pt, true); p.hp -= 30 + sp * 1.5;
   G.bleeders.push({ body: p.body, lx: l.x, ly: l.y, t: 2.5, rate: 22 });
-  sfx('crunch', 1); sfx('splat', 0.8); G.shake = Math.max(G.shake, 0.15);
+  sfxAt('slash', pt.x, pt.y, 1); sfxAt('splat', pt.x, pt.y, 0.8); G.shake = Math.max(G.shake, 0.15);
   if (p.who === G.me && p.vital && !G.dead && !G.won) for (const a of G.att) releaseAtt(a);
   knock(p.who, 2.5);
   if (p.vital && p.hp <= 0) kill('spear', p.who); else if (p.hp <= 0 && S.gore) sever(p, 'spear');
@@ -1264,6 +1345,86 @@ function spearHit(p, q, pt) {   // a spear sticks in the rider
 function tntBoom(O) {
   if (O.done || !O.body) return; O.done = true;
   G.queue.push(() => { if (!O.body) return; const p = O.body.getPosition(); O.x = p.x; O.y = p.y - 0.42; explode(O, 'tnt'); });
+}
+/* Lasers. A beam is a ray cast every physics step, not a body. It stops at the first solid thing (ground, blocks,
+   crates, hazards, a cannonball, a sword: you can parry one) and cuts every body part it crosses on the way, like a
+   saw. It passes the scooter (with sparks), so a gate from the ground still gets the rider. It sets off mines and
+   barrels. Laser beam: aimed, optionally blinking. Spinning laser: a beam that sweeps round. Turret: tracks you
+   within range and fires bolts, which burn off limbs and hurt the body. */
+const LASER_COL = ['#ff2b2b', '#3dff6e', '#3aa9ff', '#c650ff'];
+function laserCast(O, x0, y0, dx, dy, len, dry) {   // returns [x0, y0, x1, y1, kind it stopped at]; dry: only find the end (editor preview)
+  let end = 1, endU = null; const parts = [], pass = [];
+  world.rayCast(V(x0, y0), V(x0 + dx * len, y0 + dy * len), (f, pt, n, fr) => {
+    const b = f.getBody(), u = b.getUserData() || {};
+    if (f.isSensor() || b === O.body) return -1;
+    if (u.kind === 'part') { parts.push({ p: u.part, x: pt.x, y: pt.y, fr }); return -1; }
+    if (u.kind === 'frame' || u.kind === 'wheel') { pass.push({ x: pt.x, y: pt.y, fr }); return -1; }
+    if (fr < end) { end = fr; endU = u; } return fr;
+  });
+  const x1 = x0 + dx * len * end, y1 = y0 + dy * len * end;
+  if (!dry) {
+    for (const h of parts) if (h.fr < end) laserBurn(h.p, h);
+    for (const h of pass) if (h.fr < end && Math.random() < 0.15) sparks(h.x, h.y, 2);
+    if (endU && endU.kind === 'mine' && !endU.h.done) { endU.h.done = true; const mh = endU.h; G.queue.push(() => explode(mh)); }
+    if (endU && endU.kind === 'tnt') tntBoom(endU.h);
+    if (endU && Math.random() < 0.35) { G.fx.push({ type: 'spark', x: x1, y: y1, vx: rnd(-3, 3) - dx * 2, vy: rnd(0, 4) - dy * 2, life: rnd(0.1, 0.3), max: 0.3, r: 0.02 }); if (endU.kind === 'sword') sfxAt('clash', x1, y1, 0.4); }
+  }
+  return [x0, y0, x1, y1, endU ? endU.kind : null];
+}
+function laserBurn(p, h) {   // a beam cuts a body part off where it crosses it (head off, body in half); with gore off it hurts
+  if (p.gone || G.simT - (p.lzT || -9) < 0.25) return; p.lzT = G.simT;
+  const who = p.who || G.me, pt = { x: h.x, y: h.y };
+  for (let i = 0; i < 8; i++) G.fx.push({ type: 'spark', x: pt.x, y: pt.y, vx: rnd(-4, 4), vy: rnd(0, 5), life: rnd(0.15, 0.4), max: 0.4, r: 0.02 });
+  G.fx.push({ type: 'smoke', x: pt.x, y: pt.y, vx: rnd(-0.3, 0.3), vy: rnd(0.4, 1), life: 1.2, max: 1.2, r: 0.12 });
+  spray(pt.x, pt.y, 12, 0, 0, 2.2, 1); addWound(p, pt, true);
+  sfxAt('spark', pt.x, pt.y, 1.2); sfxAt('splat', pt.x, pt.y, 0.5); G.shake = Math.max(G.shake, 0.15);
+  if (who === G.me && who.kind === 'rider' && !G.dead) for (const a of G.att) releaseAtt(a);
+  knock(who, 3);
+  if (S.gore) { sever(p, 'laser'); if (p.vital) kill('laser', who); } else { p.hp -= 70; if (p.vital && p.hp <= 0) kill('laser', who); }
+}
+function laserUpdate(O, T) {   // laser beam and spinning laser, every step
+  const o = O.o; let on = true, ang = O.ang;
+  if (O.k === 'laser' && o.p > 0) on = ((T / o.p + o.o) % 1 + 1) % 1 < 0.6;
+  if (O.k === 'lspin') ang = (o.a + o.v * T) * D2R;
+  if (on && !O.on && T > 0.05) sfxAt('zap', o.x, o.y, 0.8);
+  O.on = on; O.bang = ang; if (!on) { O.beam = null; return; }
+  const dx = Math.cos(ang), dy = Math.sin(ang); O.beam = laserCast(O, o.x + dx * O.mz, o.y + dy * O.mz, dx, dy, o.l);
+}
+function turretUpdate(O, T) {   // turn towards you, fire when you are in range and in sight; move the bolts
+  const o = O.o, px = O.pv.x, py = O.pv.y;
+  for (let i = O.bolts.length - 1; i >= 0; i--) {
+    const q = O.bolts[i], nx = q.x + q.vx * DT, ny = q.y + q.vy * DT; let hit = null, best = 2;
+    world.rayCast(V(q.x, q.y), V(nx, ny), (f, pt, n, fr) => { const b = f.getBody(), u = b.getUserData() || {};
+      if (f.isSensor() || b === O.body || u.kind === 'frame' || u.kind === 'wheel') return -1; if (fr < best) { best = fr; hit = { u, x: pt.x, y: pt.y }; } return fr; });
+    q.t += DT;
+    if (hit) {
+      O.bolts.splice(i, 1); sparks(hit.x, hit.y, 5);
+      if (hit.u.kind === 'part') boltHit(hit.u.part, hit, q);
+      else { sfxAt('spark', hit.x, hit.y, 0.5); if (hit.u.kind === 'mine' && !hit.u.h.done) { hit.u.h.done = true; const mh = hit.u.h; G.queue.push(() => explode(mh)); } if (hit.u.kind === 'tnt') tntBoom(hit.u.h); }
+    } else if (q.t > 3) O.bolts.splice(i, 1); else { q.x = nx; q.y = ny; }
+  }
+  const me = G.me, c = me && !me.dead && me.parts.chest ? me.parts.chest.body.getPosition() : null; O.sees = false;
+  if (!c || Math.hypot(c.x - px, c.y - py) > o.r || G.won) return;
+  const want = Math.atan2(c.y - py, c.x - px); O.aim += clamp(wrapA(want - O.aim), -2.6 * DT, 2.6 * DT);
+  let clear = true;   // nothing solid between the turret and you
+  world.rayCast(V(px, py), V(c.x, c.y), (f, pt, n, fr) => { const b = f.getBody(), u = b.getUserData() || {};
+    if (f.isSensor() || b === O.body || u.kind === 'part' || u.kind === 'sword' || u.kind === 'frame' || u.kind === 'wheel') return -1; clear = false; return 0; });
+  O.sees = clear;
+  if (clear && Math.abs(wrapA(want - O.aim)) < 0.12 && T - O.fired > o.p) {
+    O.fired = T; const dx = Math.cos(O.aim), dy = Math.sin(O.aim), mx = px + dx * 0.62, my = py + dy * 0.62;
+    O.bolts.push({ x: mx, y: my, vx: dx * o.v, vy: dy * o.v, t: 0 }); if (O.bolts.length > 12) O.bolts.shift();
+    for (let i = 0; i < 4; i++) G.fx.push({ type: 'spark', x: mx, y: my, vx: dx * rnd(1, 4) + rnd(-1, 1), vy: dy * rnd(1, 4) + rnd(-1, 1), life: 0.15, max: 0.15, r: 0.02 });
+    sfxAt('pew', mx, my, 1);
+  }
+}
+function boltHit(p, h, q) {   // a turret bolt burns a hole: arms and legs come off, the body and head get hurt
+  if (p.gone) return; const who = p.who || G.me, pt = { x: h.x, y: h.y };
+  spray(pt.x, pt.y, 10, q.vx * 0.05, q.vy * 0.05, 2, 1); addWound(p, pt, true); sfxAt('spark', pt.x, pt.y, 1); sfxAt('splat', pt.x, pt.y, 0.5);
+  p.body.applyLinearImpulse(V(q.vx * 0.12, q.vy * 0.12), V(pt.x, pt.y), true);
+  if (who === G.me && who.kind === 'rider' && p.vital && !G.dead) for (const a of G.att) releaseAtt(a);
+  knock(who, 2);
+  if (!p.vital) { if (S.gore) sever(p, 'laser'); else p.hp -= 60; }
+  else { p.hp -= p.type === 'head' ? 70 : 55; if (p.hp <= 0) kill('laser', who); }
 }
 function floorY(x, y) {   // the highest solid surface under (x, y): terrain, blocks or drawn ground
   let fy = groundY(x); if (!G.solids) return fy;
@@ -1386,9 +1547,45 @@ function drawObjects(x0, x1) {
   for (const O of G.objs) {
     const k = O.k; if (k === 'line' || k === 'deco' || k === 'pic' || k === 'npc') continue;
     if (k === 'cannon' || k === 'spear') { if (O.proj.length || (O.o.x > x0 - 3 && O.o.x < x1 + 3)) drawWeapon(O); continue; }
+    if (k === 'laser' || k === 'lspin' || k === 'lturret') { drawLaser(O, x0, x1); continue; }
     if (!O.body) continue; const p = O.body.getPosition(), ext = (O.o.w || (O.o.r || 0.5) * 2) / 2 + 1;
     if (p.x < x0 - ext || p.x > x1 + ext) continue;
     if (k === 'tnt') drawTnt(O); else if (k === 'fspk') drawFspk(O); else drawBlock(O);
+  }
+}
+function beamLine(x0, y0, x1, y1, col, a) {   // a glowing beam: wide soft glow, a coloured line and a white-hot core (additive)
+  ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+  ctx.globalAlpha = 0.85 * a; ctx.lineWidth = 0.055; ctx.stroke();   // a solid line first, so beams show against a bright sky too
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.16 * a; ctx.lineWidth = 0.28; ctx.stroke(); ctx.globalAlpha = 0.5 * a; ctx.lineWidth = 0.09; ctx.stroke();
+  ctx.globalAlpha = 0.95 * a; ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.028; ctx.stroke(); ctx.restore();
+}
+function beamEnd(x, y, col, a) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createRadialGradient(x, y, 0, x, y, 0.34); g.addColorStop(0, '#fff'); g.addColorStop(0.25, col); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = a; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 0.34, 0, TAU); ctx.fill(); ctx.restore(); }
+function drawLaser(O, x0, x1) {
+  const o = O.o, col = LASER_COL[o.c | 0] || LASER_COL[0], edit = state === 'edit', fl = 0.82 + 0.18 * Math.sin(G.simT * 70 + o.x * 3);
+  let beam = O.beam;
+  if (edit && O.k !== 'lturret') { const a = O.k === 'lspin' ? o.a * D2R : O.ang, dx = Math.cos(a), dy = Math.sin(a); beam = laserCast(O, o.x + dx * O.mz, o.y + dy * O.mz, dx, dy, o.l, true); }
+  const inView = Math.max(o.x, beam ? Math.max(beam[0], beam[2]) : o.x) > x0 - 2 && Math.min(o.x, beam ? Math.min(beam[0], beam[2]) : o.x) < x1 + 2;
+  if (beam && inView) { beamLine(beam[0], beam[1], beam[2], beam[3], col, edit ? 0.6 : fl); if (beam[4]) beamEnd(beam[2], beam[3], col, edit ? 0.5 : fl); }
+  if (O.k === 'lturret') for (const q of O.bolts) { const l = 0.035; beamLine(q.x - q.vx * l, q.y - q.vy * l, q.x, q.y, col, 1); }
+  if (o.x < x0 - 3 || o.x > x1 + 3) return;
+  const lens = (x, y, r) => { ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(x, y, r * 1.35, 0, TAU); ctx.fill(); ctx.fillStyle = col; ctx.globalAlpha = O.on || edit || O.k === 'lturret' ? 1 : 0.35; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.arc(x - r * 0.3, y + r * 0.3, r * 0.35, 0, TAU); ctx.fill(); };
+  if (O.k === 'laser') {
+    const fy = floorY(o.x, o.y - 0.2); if (o.y - 0.15 - fy > 0.05 && o.y - fy < 8) { const g = ctx.createLinearGradient(o.x - 0.04, 0, o.x + 0.04, 0); g.addColorStop(0, '#3c4249'); g.addColorStop(0.5, '#b9c0c8'); g.addColorStop(1, '#2e3339'); ctx.fillStyle = g; ctx.fillRect(o.x - 0.04, fy, 0.08, o.y - fy); }
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(O.ang); steelBox(-0.25, -0.15, 0.5, 0.3, 'iron', 0.8, '#2b2f36'); hazStripes(-0.25, -0.15, 0.12, 0.3, 0.1);
+    ctx.fillStyle = '#16181b'; ctx.fillRect(0.22, -0.1, 0.06, 0.2); lens(0.27, 0, 0.055); ctx.restore();
+  } else if (O.k === 'lspin') {
+    ctx.save(); ctx.translate(o.x, o.y);
+    const g = ctx.createRadialGradient(-0.07, 0.07, 0.02, 0, 0, 0.26); g.addColorStop(0, '#9aa2ab'); g.addColorStop(1, '#22262b'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 0.24, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 1.2 / cam.z; ctx.stroke(); ctx.rotate(edit ? o.a * D2R : O.bang);
+    ctx.fillStyle = '#2b2f36'; ctx.fillRect(-0.05, -0.08, 0.32, 0.16); lens(0.26, 0, 0.05); ctx.restore(); bolt(o.x, o.y, 0.05);
+  } else {
+    steelBox(o.x - 0.35, o.y - 0.25, 0.7, 0.5, 'iron', 0.8, '#2b2f36'); hazStripes(o.x - 0.35, o.y + 0.16, 0.7, 0.09, 0.16);
+    if (O.sees && G.me && G.me.parts.chest) { const c = G.me.parts.chest.body.getPosition(); ctx.save(); ctx.globalAlpha = 0.35; ctx.strokeStyle = col; ctx.lineWidth = 0.012; ctx.setLineDash([0.12, 0.08]); ctx.beginPath(); ctx.moveTo(O.pv.x, O.pv.y); ctx.lineTo(c.x, c.y); ctx.stroke(); ctx.restore(); }
+    ctx.save(); ctx.translate(O.pv.x, O.pv.y); ctx.rotate(O.aim); ctx.translate(-clamp(1 - (G.simT - O.fired) / 0.15, 0, 1) * 0.08, 0);
+    ctx.fillStyle = '#1d2024'; ctx.fillRect(0, -0.06, 0.62, 0.12); ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(0, 0.02, 0.62, 0.025); lens(0.6, 0, 0.04); ctx.restore();
+    const g = ctx.createRadialGradient(O.pv.x - 0.06, O.pv.y + 0.08, 0.02, O.pv.x, O.pv.y, 0.25); g.addColorStop(0, '#8c949d'); g.addColorStop(1, '#1f2327');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(O.pv.x, O.pv.y - 0.02, 0.22, 0, Math.PI); ctx.closePath(); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 1.2 / cam.z; ctx.stroke();
+    ctx.fillStyle = col; ctx.globalAlpha = O.sees ? 1 : 0.4; ctx.beginPath(); ctx.arc(O.pv.x, O.pv.y + 0.08, 0.035, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
   }
 }
 function drawDecoItem(o) {   // local frame: bottom centre at (0, 0), natural size in metres
@@ -2186,7 +2383,7 @@ function render() {
 let state = 'menu', rotateDismissed = false, menuSel = 0;
 const fmt = t => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
 const CAUSES = { saw: 'Sliced up by a saw blade.', spike: 'Impaled on the spikes.', mine: 'Stepped on a landmine. Sort of.', ball: 'Flattened by a wrecking ball.', crusher: 'Crushed flat.',
-  head: 'Landed head first. Helmets exist, you know.', body: 'Broke everything on impact.', decap: 'Lost his head. Completely.', halved: 'Snapped clean in half.', fall: 'Fell into the abyss.', bail: 'Thrown off the scooter.', crash: 'Crashed and stayed down.', stuck: 'Stuck. Gave up and fell over.', spikebike: 'Rode straight onto the spikes.', impact: 'Hit the ground way too hard.', cannon: 'Shot by a cannon.', spear: 'Skewered by a spear.', tnt: 'Blown up by an exploding barrel.' };
+  head: 'Landed head first. Helmets exist, you know.', body: 'Broke everything on impact.', decap: 'Lost his head. Completely.', halved: 'Snapped clean in half.', fall: 'Fell into the abyss.', bail: 'Thrown off the scooter.', crash: 'Crashed and stayed down.', stuck: 'Stuck. Gave up and fell over.', spikebike: 'Rode straight onto the spikes.', impact: 'Hit the ground way too hard.', cannon: 'Shot by a cannon.', spear: 'Skewered by a spear.', tnt: 'Blown up by an exploding barrel.', laser: 'Sliced by a laser.' };
 function renderLevels() {
   const n = myLevels().length;
   $('#levels').innerHTML = LEVELS.map((L, i) => { const b = S.best[i]; const th = THEMES[L.theme];
@@ -2331,8 +2528,12 @@ const OBJ = {   // free-placed objects; extra flags: m material, f fixed, fl fli
   line:   { label: 'Drawn ground', def: {}, props: [] },
   deco:   { label: 'Picture', def: { d: 'tree', s: 1, a: 0, fl: 0, ly: 1, t: '' }, props: [['s', 'Size', 0.2, 6, 0.05, '×'], ANG] },
   pic:    { label: 'Your picture', def: { s: 3, a: 0, ly: 1 }, props: [['s', 'Width', 0.3, 60, 0.1, ' m'], ANG] },
-  npc:    { label: 'Person', def: { u: 1, b: 'stand', w: 0, dir: -1 }, props: [] }
+  npc:    { label: 'Person', def: { u: 1, b: 'stand', w: 0, dir: -1 }, props: [] },
+  laser:  { label: 'Laser beam', def: { a: 180, l: 10, p: 0, o: 0, c: 0 }, props: [['a', 'Aim', -180, 180, 5, '°'], ['l', 'Range', 1, 40, 0.5, ' m'], ['p', 'Blinks every', 0, 8, 0.1, ' s'], ['o', 'Timing', 0, 1, 0.05, '']] },
+  lspin:  { label: 'Spinning laser', def: { a: 0, l: 4, v: 90, c: 0 }, props: [['l', 'Length', 1, 25, 0.5, ' m'], ['v', 'Spin', -360, 360, 5, '°/s'], ['a', 'Start angle', -180, 180, 5, '°']] },
+  lturret: { label: 'Laser turret', def: { r: 20, p: 1.2, v: 24, c: 0 }, props: [['r', 'Range', 4, 45, 1, ' m'], ['p', 'Fires every', 0.3, 5, 0.1, ' s'], ['v', 'Bolt speed', 8, 50, 1, ' m/s']] }
 };
+const LASER_NAMES = ['Red', 'Green', 'Blue', 'Purple'];
 const LIMIT = { pieces: 500, length: 20000, haz: 300, obj: 800, pts: 400, imgBytes: 5e6, people: 40 };
 let CUSTOM = null;
 const ED = { lvl: null, def: null, sel: null, hist: [], histKey: '', dirty: false, changed: false, id: null, testing: false, shared: null, cam: null, focus: null,
@@ -2388,6 +2589,7 @@ function cleanLevel(o, allowImgs) {   // the only way level data gets in: known 
     if ('f' in Z.def) q.f = z.f ? 1 : 0;
     if ('fl' in Z.def) q.fl = z.fl ? 1 : 0;
     if ('ly' in Z.def) q.ly = z.ly === 0 || z.ly === 2 ? z.ly : 1;
+    if ('c' in Z.def) q.c = Math.round(num(z.c, 0, 3, 0));
     if (z.k === 'deco') { q.d = own(DECO, z.d) ? z.d : 'tree'; q.t = String(z.t || '').slice(0, 24); }
     if (z.k === 'pic') { if (!own(lv.imgs, z.i)) continue; q.i = z.i; }
     if (z.k === 'npc') { if (lv.obj.filter(o => o.k === 'npc').length >= LIMIT.people) continue; q.u = Math.round(num(z.u, 1, 5, 1)); q.b = own(BEHAVIOURS, z.b) ? z.b : 'stand'; q.w = z.w ? 1 : 0; q.dir = z.dir === 1 ? 1 : -1; }
@@ -2515,13 +2717,14 @@ const TOOLS = {
   track: [['p:flat', 'Flat'], ['p:up', 'Uphill'], ['p:down', 'Downhill'], ['p:hills', 'Bumps'], ['p:ramp', 'Ramp'], ['p:gap', 'Gap'], ['p:spikepit', 'Spike pit']],
   hazards: [['o:fspk', 'Spike strip'], ['h:spikes', 'Spikes on track'], ['h:mine', 'Mine'], ['h:saw', 'Saw'], ['h:msaw', 'Moving saw'], ['h:crate', 'Crate'], ['h:ball', 'Wrecking ball'], ['h:crusher', 'Crusher']],
   weapons: [['o:cannon', 'Cannon'], ['o:spear', 'Spear gun'], ['o:tnt', 'Exploding barrel']],
+  lasers: [['o:laser', 'Laser beam'], ['o:lgate', 'Laser gate'], ['o:lspin', 'Spinning laser'], ['o:lturret', 'Laser turret']],
   people: [['n:stand', 'Person'], ['n:chase', 'Sword fighter'], ['n:wander', 'Wanderer'], ['n:flee', 'Scaredy cat'], ['s:try', 'Try it in sandbox']],
   blocks: [['o:box', 'Box'], ['o:plank', 'Plank'], ['o:circle', 'Ball'], ['o:wedge', 'Wedge'], ['o:pad', 'Bouncy pad'], ['o:ice', 'Ice block'], ['o:wall', 'Wall']],
   pictures: [['d:arrow', 'Arrow sign'], ['d:warn', 'Warning sign'], ['d:skull', 'Skull sign'], ['d:text', 'Text sign'], ['d:tree', 'Tree'], ['d:pine', 'Pine tree'], ['d:rock', 'Rock'], ['d:cone', 'Cone'], ['d:lamp', 'Street lamp'], ['u:pic', 'Your picture…'], ['u:bg', 'Background picture…']],
   draw: [['x:draw', 'Draw ground']],
   goal: [['f', 'Finish line']]
 };
-const TAB_NAMES = { track: 'Track', hazards: 'Hazards', weapons: 'Weapons', people: 'People', blocks: 'Blocks', pictures: 'Pictures', draw: 'Draw', goal: 'Finish' };
+const TAB_NAMES = { track: 'Track', hazards: 'Hazards', weapons: 'Weapons', lasers: 'Lasers', people: 'People', blocks: 'Blocks', pictures: 'Pictures', draw: 'Draw', goal: 'Finish' };
 function edTools() {
   $('#edTabs').innerHTML = Object.keys(TOOLS).map(t => `<button class="tab" type="button" role="tab" data-tab="${t}" aria-selected="${t === ED.tab}">${TAB_NAMES[t]}</button>`).join('');
   $('#edItems').innerHTML = TOOLS[ED.tab].map(([a, l]) => a === 'x:draw'
@@ -2541,6 +2744,7 @@ $('#edItems').addEventListener('click', e => {
     else if (k === 'pad') edAddObj('box', { w: 2, h: 0.25, m: 'bouncy' });
     else if (k === 'ice') edAddObj('box', { w: 4, h: 0.4, m: 'ice' });
     else if (k === 'wall') edAddObj('box', { w: 0.4, h: 4, m: 'stone' });
+    else if (k === 'lgate') edAddObj('laser', { a: 90, l: 3.2, p: 2.4 });   // from the ground straight up, blinking: time your run
     else edAddObj(k);
   }
   else if (t === 'd') edAddObj('deco', { d: k, t: k === 'text' ? 'Good luck!' : '' });
@@ -2569,7 +2773,7 @@ function edAddObj(k, extra) {   // new objects appear in the middle of the view,
   edChange(); const o = Object.assign({ k }, JSON.parse(JSON.stringify(OBJ[k].def)), extra); let x = r2(cam.x);
   if (k === 'npc') while (ED.lvl.obj.some(q => q.k === 'npc' && Math.abs(q.x - x) < 0.9)) x = r2(x + 1);   // people side by side, not inside each other
   const gy = groundY(x);
-  const hgt = k === 'box' || k === 'wedge' ? o.h : k === 'circle' ? o.r * 2 : k === 'cannon' ? 0.5 : k === 'spear' ? 0.36 : k === 'tnt' ? 0.84 : 0;
+  const hgt = k === 'box' || k === 'wedge' ? o.h : k === 'circle' ? o.r * 2 : k === 'cannon' ? 0.5 : k === 'spear' ? 0.36 : k === 'tnt' ? 0.84 : k === 'lturret' ? 0.5 : k === 'lspin' ? 3.2 : k === 'laser' ? (o.a === 90 ? 0.3 : 2.4) : 0;   // lasers: a beam on a post at chest height, a gate on the ground, a spinner up high
   o.x = x; o.y = r2(k === 'pic' ? gy + 1.6 : gy + hgt / 2 + (hgt ? 0.01 : 0));
   ED.lvl.obj.push(o); ED.sel = { t: 'o', i: ED.lvl.obj.length - 1 }; edPanel();
 }
@@ -2611,6 +2815,10 @@ function edPanel() {
   if (s.t === 'o') {
     if (it.k === 'line') note = 'Solid ground you drew. Drag it to move it.';
     if (it.k === 'tnt') note = 'Blows up when anything hits it.';
+    if (it.k === 'laser') note = 'Cuts through anything it touches. Blinks every 0 s means always on.';
+    if (it.k === 'lspin') note = 'A beam that sweeps round. Spin below 0 goes the other way.';
+    if (it.k === 'lturret') note = 'Turns to follow you and fires when you are in range and in sight.';
+    if ('c' in it && OBJ[it.k].def.c !== undefined) extra += `<div class="chips">${LASER_NAMES.map((l, v) => chip('lcol', v, l, (it.c | 0) === v)).join('')}</div>`;
     if ('m' in it) extra += `<div class="chips">${Object.keys(MATS).map(m => chip('mat', m, MATS[m].label, it.m === m)).join('')}</div>`;
     if ('f' in it) extra += `<button class="eb" type="button" data-act="fix" aria-pressed="${!!it.f}">${it.f ? 'Fixed in place' : 'Loose: it falls'}</button>`;
     if ('fl' in it && it.d !== 'text') extra += `<button class="eb" type="button" data-act="flip" aria-pressed="${!!it.fl}">Flip</button>`;
@@ -2645,6 +2853,7 @@ $('#edPanel').addEventListener('click', e => {
   else if (a === 'fix') it.f = it.f ? 0 : 1;
   else if (a === 'flip') it.fl = it.fl ? 0 : 1;
   else if (a === 'ly') it.ly = +b.dataset.v;
+  else if (a === 'lcol') it.c = +b.dataset.v;
   else if (a === 'outfit') it.u = +b.dataset.v;
   else if (a === 'beh') it.b = b.dataset.v;
   else if (a === 'nsword') it.w = it.w ? 0 : 1;
@@ -2762,6 +2971,9 @@ function objBox(o) {   // local extents [x0, x1, y0, y1] and whether they turn w
   if (o.k === 'cannon') return [-0.6, 0.6, -0.3, 0.6, false];
   if (o.k === 'spear') return [-0.45, 0.45, -0.25, 0.5, false];
   if (o.k === 'tnt') return [-0.3, 0.3, -0.42, 0.42, true];
+  if (o.k === 'laser') return [-0.25, 0.3, -0.15, 0.15, true];
+  if (o.k === 'lspin') return [-0.26, 0.26, -0.26, 0.26, false];
+  if (o.k === 'lturret') return [-0.35, 0.35, -0.25, 0.62, false];
   if (o.k === 'npc') return [-0.35, 0.35, 0, 1.9, false];
   if (o.k === 'fspk') return [-o.w / 2 - 0.1, o.w / 2 + 0.1, -0.1, 0.6, true];
   if (o.k === 'deco') { const N = DECO[o.d]; return [-N.w / 2 * o.s, N.w / 2 * o.s, 0, N.h * o.s, true]; }
@@ -2870,6 +3082,8 @@ function drawEditor() {   // drawn in world space over the level: piece edges, t
     if (s && s.t === 'h' && s.i === i) { const an = hazAnchor(z, i); ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 2.5 * lw; ctx.beginPath(); ctx.arc(an.x, an.y, an.r + 0.2, 0, TAU); ctx.stroke(); }
   });
   for (const O of G.objs) if (O.k === 'cannon' || O.k === 'spear') { ctx.strokeStyle = 'rgba(255,90,60,.7)'; ctx.lineWidth = 1.5 * lw; aimPath(O); }
+  for (const O of G.objs) if (O.k === 'lspin' || O.k === 'lturret') {   // where a spinning laser reaches, and a turret's range
+    ctx.strokeStyle = O.k === 'lspin' ? 'rgba(255,80,80,.55)' : 'rgba(255,80,80,.3)'; ctx.lineWidth = 1.5 * lw; ctx.beginPath(); ctx.arc(O.o.x, O.k === 'lspin' ? O.o.y : O.pv.y, O.k === 'lspin' ? O.o.l : O.o.r, 0, TAU); ctx.stroke(); }
   if (s && s.t === 'o') { const o = ED.lvl.obj[s.i];
     if (o) { ctx.strokeStyle = '#ffd21f'; ctx.lineWidth = 2.5 * lw;
       if (o.k === 'line') { ctx.beginPath(); o.pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.lineWidth = 5 * lw; ctx.stroke(); }
@@ -2891,9 +3105,9 @@ function frame(now) {
     while (acc >= DT && n < 10) { physStep(); acc -= DT; n++; }
     if (n >= 10) acc = 0;
     updateFx(dt * scale); camFollow(dt);
-    if (eng && AC) { const sp = Math.abs(G.wr.getAngularVelocity()); const tgt = S.sound && !G.dead ? (IN.gas ? 0.05 : 0.02) : 0; eng.g.gain.setTargetAtTime(tgt, AC.currentTime, 0.08); eng.o.frequency.setTargetAtTime(45 + sp * 1.4, AC.currentTime, 0.05); eng.o2.frequency.setTargetAtTime(68 + sp * 2.1, AC.currentTime, 0.05); }
     hudT -= dt; if (hudT <= 0) { $('#hudTime').textContent = G.sandbox ? G.kills + ' KO' : fmt(G.t); $('#hudProg').style.width = clamp(G.chest.body.getPosition().x / G.finishX * 100, 0, 100) + '%'; hudT = 0.1; }
-  } else if (eng && AC) eng.g.gain.setTargetAtTime(0, AC.currentTime, 0.1);
+  }
+  audioTick(dt);
   if (state === 'menu') { cam.x += dt * 0.6; }
   if (state === 'edit' && ED.dirty) edRebuild(true);
   render();
@@ -2902,6 +3116,7 @@ function frame(now) {
 resize(); showMenu(); checkLink(); requestAnimationFrame(frame);
 window.__SM = { get world() { return world; }, cam, setZoom(m) { zoomMul = m; resize(); }, start: startLevel, step(n) { for (let i = 0; i < n; i++) physStep(); updateFx(n * DT); camFollow(n * DT); }, IN, get G() { return G; }, menu: showMenu, render, LEVELS, groundY: x => groundY(x),
   ed: { open: lv => openEditor(lv || newLevel(), null), get lvl() { return ED.lvl; }, get sel() { return ED.sel; }, code: lvlCode, decode: lvlFromCode, newLevel, setCustom: lv => { CUSTOM = customDef(cleanLevel(lv, true)); }, toScreen: (x, y) => toScreen(x, y), anchor: i => hazAnchor(ED.lvl.haz[i], i) },
+  snd: { init: audioInit, get buf() { const o = {}; for (const k in BUF) o[k] = BUF[k].length; return o; }, get loops() { const o = {}; for (const k in LOOP) o[k] = +LOOP[k].g.gain.value.toFixed(3); return o; }, get state() { return AC && AC.state; }, tick: audioTick, log(on) { sndLog = on ? [] : null; }, get played() { return sndLog; } },
   pp: { make: (x, F, o) => makePerson(x, F, o || {}), spawn: (x, o) => spawnNPC(x, o), hopOff: () => hopOff(), hopOn: () => hopOn(), sword: P => giveSword(P || G.me), sandbox: c => startSandbox(c), floorY: (x, y) => floorY(x, y) } };
 }
 </script>

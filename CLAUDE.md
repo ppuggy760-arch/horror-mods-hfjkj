@@ -3,12 +3,13 @@
 A Happy Wheels–style ragdoll game: a jointed 2D human rides an electric scooter through 7 levels of
 spikes, saw blades, mines, wrecking balls and crushers. Limbs can be torn off, there is blood, and
 the run ends when the rider dies or comes off the scooter. Players can also build, save and share their own
-levels in the Level Maker, with blocks, weapons, drawn ground, their own pictures and people (NPCs). Sandbox mode
-has no finish: ride or walk any map, get on and off the scooter, add people and fight them with swords.
+levels in the Level Maker, with blocks, weapons, lasers, drawn ground, their own pictures and people (NPCs). Sandbox
+mode has no finish: ride or walk any map, get on and off the scooter, add people and fight them with swords. Every
+sound is a real CC0 recording.
 
 ## Layout
 
-- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 2,900 lines). No build step.
+- `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 3,100 lines). No build step.
 - `vendor/planck.min.js` — planck.js 1.4.2 (a JavaScript port of Box2D), MIT, see `vendor/LICENSE-planck.txt`.
 - `assets/bg/*.jpg` — one photo panorama strip per theme; `assets/tex/*.jpg` — 512 px photo textures.
   All CC0 from Poly Haven, listed in `assets/CREDITS.md` (about 2.5 MB in total).
@@ -16,10 +17,14 @@ has no finish: ride or walk any map, get on and off the scooter, add people and 
 - `tools/maker-check.mjs` — headless test of the Level Maker, every kind of free object, people and sandbox mode
   (`npm run check:maker`).
 - `tools/make-assets.py` — rebuilds `assets/` from the Poly Haven originals (crop, resize, colour grade).
+- `assets/sfx.js` — every sound, as data URLs in `window.SM_SFX` (about 800 KB), built by `tools/make-sounds.py` from
+  CC0 Freesound recordings (cut, trimmed to the hit, faded, levelled; one-shots as 64 kbit/s MP3, loops as WAV so they
+  wrap without a click). Edit the tables in that script, not the JS. Credits in `assets/CREDITS.md`.
 - Website files: `manifest.webmanifest`, `.nojekyll`, `assets/icon*.{svg,png}`, `assets/apple-touch-icon.png`,
   `assets/social.jpg` (see "Website" below).
 - The only network request is Google Fonts (Bungee + Rubik); the game works without it. The photos are local
-  files and load as plain `<img>`s, so `file://` works. If they are missing, everything falls back to drawn art.
+  files and load as plain `<img>`s and the sounds as a `<script>` (not `fetch`), so `file://` works. If they are
+  missing, everything falls back to drawn art and synthesised sounds.
 
 Run it by opening `index.html` in a browser, or `npm run serve` and visit http://localhost:8080.
 
@@ -28,7 +33,7 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 | Section | What lives there |
 |---|---|
 | storage | `store` (localStorage, wrapped in try/catch), `S` settings: `gore`, `sound`, `best` times |
-| audio | synthesised Web Audio: engine hum `eng`, one-shot `sfx(type)` (splat, crunch, thud, clang, boom, win) |
+| audio | recorded sounds: `sfx(type, vol, pan)`, `sfxAt(type, x, y, vol)` (quieter with distance from the camera, panned), loops (engine, roll, saw, hum) driven by `audioTick(dt)` every frame; `synthSfx` and the oscillator `eng` are the fallback until `assets/sfx.js` has loaded. See "Sound" below |
 | themes | `THEMES`: per level, the photo background (`photo`), ground textures, grass, tints, and the old drawn-art colours used as a fallback |
 | photos | `IMG` (loaded images), `loadImg`, `needBg(theme)` (backgrounds load on demand), `pat(name, tileMetres)` (cached world-scaled patterns) |
 | level building | `Terrain()` builder and the `LEVELS` array |
@@ -39,7 +44,7 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
 | contacts | `onBegin` (mines), `onPreSolve` (the scooter rolls over people who are down; swords pass through scooters), `onPostSolve` (impacts, saws, spikes, swords) |
 | gore | `applyHit`, `sawHit`, `impale`, `sever`, `kill`, `explode`, blood `spray`, wounds, splats |
 | simulation | `control()` (motor, lean, assists, pose motors), `physStep()`, `updateFx(dt)` |
-| objects | Level Maker things placed freely: `MATS`, `DECO`, `makeObject`, weapons (`objFire`, `spearHit`), `tntBoom`, `floorY`, `surfAngle`, and their drawing |
+| objects | Level Maker things placed freely: `MATS`, `DECO`, `makeObject`, weapons (`objFire`, `spearHit`), `tntBoom`, lasers (`laserCast`, `laserBurn`, `laserUpdate`, `turretUpdate`, `boltHit`), `floorY`, `surfAngle`, and their drawing (`drawLaser`, `beamLine`) |
 | camera + render | canvas drawing: background, terrain, hazards, scooter, rider (`drawPart`), particles; see "Rendering" below |
 | UI | menu, HUD, result card, keyboard and touch pads |
 | level maker | `PIECES`, `HAZ`, `cleanLevel`, `customDef`, the editor state `ED`, dialogs, My levels, share links, editor pointer handling, `drawEditor` |
@@ -58,7 +63,7 @@ Run it by opening `index.html` in a browser, or `npm run serve` and visit http:/
   Everything else collides normally.
 - Body `userData.kind` identifies things in contacts: `ground`, `part`, `frame`, `wheel`, `spike`,
   `mine`, `saw`, `crate`, `ball`, `crusher`, and from the Level Maker `block` (blocks and weapon bases),
-  `line` (drawn ground), `shot` (cannonball), `spear`, `tnt`, and `sword`.
+  `line` (drawn ground), `shot` (cannonball), `spear`, `tnt`, `laser` (beam emitters: sensors, never solid), and `sword`.
 
 ### Scooter
 Frame body (deck + stem, ~10 kg) and two wheels (radius `WR = 0.2`) on `WheelJoint`s (16 Hz suspension).
@@ -174,6 +179,16 @@ scooter is short, so it flips backwards easily without these.
 - `npc` (a person): `u` outfit 1–5 (`OUTFITS`: Office, Builder, Hoodie, Punk, Sporty; 0 is the player), `b` behaviour
   (`BEHAVIOURS`: `stand`, `wander`, `chase`, `flee`), `w` 1 = sword, `dir` ±1 facing; (x, y) is where the feet stand.
   `makeObject` builds it with `makePerson`; it is drawn with the people, not by `drawObjects`.
+- Lasers: `laser` (beam: `a` aim, `l` range, `p` blink period, 0 = always on, on for 60% of it, `o` timing), `lspin` (`l`,
+  `v` degrees per second, `a` start angle), `lturret` (`r` range, `p` seconds between shots, `v` bolt speed); all have `c`
+  colour 0–3 (`LASER_COL`). The Lasers tab adds a beam on a post at chest height, a gate (a beam pointing up from the
+  ground, blinking), a spinner and a turret. Beams are ray casts every physics step (`laserCast`), not bodies: they stop
+  at the first solid fixture (sensors, the scooter and body parts don't stop them), cut every part they cross on the
+  way (`laserBurn`: like a saw, the part comes off at its joint; cause `laser`), spark on the scooter, and set off mines
+  and barrels. Beam and spinner emitters are sensors of kind `laser`, so a gate on the track never trips the scooter;
+  the turret base is a solid `block`. Turret bolts are points moved and ray cast each step, not bodies (`boltHit`:
+  limbs come off, head and body lose hp). In the editor, beams are drawn from a dry cast; spinner reach and turret
+  range are dashed circles.
 - Limits: 500 track pieces, 20 km of track, 300 hazards, 800 objects (of which 40 people), 400 points per drawn line.
 
 ## People and sandbox
@@ -220,6 +235,26 @@ scooter is short, so it flips backwards easily without these.
   Q (sword), F or Space (hit). `sbButtons()` shows the HUD buttons and relabels the touch pads.
 - Cost: each person is 13 bodies. 15 people take about 0.8 ms per physics step on a desktop; keep the caps (40 per
   level, about 30 added in a sandbox).
+
+## Sound
+
+- `audioInit()` runs on the first tap or key (browsers block audio before that). It creates the `AudioContext`, the
+  synthesised fallback and then loads `assets/sfx.js` with a `<script>` tag and decodes every clip (`BUF[type]` holds
+  the variants). `leadIn()` skips the silence an MP3 starts with, so hits are not late.
+- `sfx(type, vol, pan)` picks a random variant (never the same one twice in a row) at a pitch of ±7%, with
+  `SFX_GAIN[type]` for the mix. `SFX_GAP[type]` is the shortest time between two of the same (so a tumbling body is not
+  a drum roll) and at most 24 sounds play at once. `sfxAt(type, x, y, vol)` scales by `camGain` (1 in the middle of the
+  screen, fading with distance) and pans left or right.
+- Types: `splat`, `crunch` (bones), `thud` (body on ground), `hit` (punches, bodies), `clang` (metal, the scooter
+  landing), `boom`, `cannon`, `twang` (spear gun), `swish` (swings), `slash` (blades, spikes, spears), `clash` (blade on
+  metal), `step`, `slam` (crushers, wrecking balls), `win` (crowd), `spark` (laser burning), `zap` (laser on), `pew`
+  (turret). `applyHit` picks thud, hit, slam or clang from what was hit.
+- `audioTick(dt)` (every frame, sound only, never physics): the `engine` loop speeds up with the rear wheel and is
+  louder on gas, `roll` follows ground speed, `saw` and `hum` follow the nearest saw blade and laser beam, crushers
+  `slam` when they hit the bottom, walkers make a `step` every 0.78 m, and the scooter lands with a clang and a thud.
+- Test hooks in `__SM.snd`: `init()`, `buf` (clips per type), `loops` (current loop volumes), `tick(dt)`, `log(true)`
+  then `played` (every sound asked for, before the gap check). Headless Chromium needs
+  `--autoplay-policy=no-user-gesture-required` to run the audio.
 
 ## Gore and damage
 
@@ -282,7 +317,7 @@ npm install
 npx playwright install chromium     # once
 npm run check        # ~5 s: gas-only and geometry runs for every level
 npm run check:full   # a few minutes: also finds a working timing for every saw, ball and crusher
-npm run check:maker  # about a minute: Level Maker, objects, people, swords and sandbox
+npm run check:maker  # about a minute: Level Maker, objects, people, swords, sandbox and lasers
 ```
 Use `--levels 2,4` to check some levels and `--shots` to save screenshots to `test-output/`.
 Background photos load on demand, so a screenshot taken right after `start(i)` may still show the drawn
@@ -303,3 +338,5 @@ moving hazards. A level that fails `geometry` cannot be finished by anyone.
 - Colours: asphalt `#14161b`, hazard yellow `#ffd21f`, blood red `#d3121f`; fonts Bungee and Rubik.
 - New photos must be CC0 or similarly free (Poly Haven is the source so far). Add them to
   `tools/make-assets.py` and `assets/CREDITS.md`, keep backgrounds around 250 KB and textures 512 px.
+- New sounds must be CC0 too (Freesound, filtered to "Creative Commons 0"; check the licence on the sound's own page).
+  Add them to the tables in `tools/make-sounds.py` and to `assets/CREDITS.md`, then rebuild `assets/sfx.js`.

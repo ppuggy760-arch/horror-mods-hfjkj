@@ -14,6 +14,9 @@
 //            the accretion disc (oriented to the palm), fingertip dots, grab bubble, pinch point, cursor and
 //            controller balls. Premultiplied blending: glows add, the event horizon darkens.
 //   cone   — the vacuum suction funnel (instanced, 1 per hand), only while a hand vacuums.
+//   occluder — mixed reality only: the same capsules (slightly thinner), depth only, drawn first in the opaque pass.
+//            Orbs and effects behind the real hand fail the depth test, so the framebuffer keeps the clear alpha 0
+//            there and the passthrough hand shows through.
 // Nothing here allocates per frame: all instance data is written straight into preallocated typed arrays.
 
 import * as THREE from 'three';
@@ -33,24 +36,36 @@ const PRESENCE_MIN = 0.002;
 
 /* ---- tunables: effects ---- */
 const BH_FADE_IN = 16, BH_FADE_OUT = 9;   // 1/s smoothing of the black-hole effect intensity
-const DISC_K = 2.2, DISC_PAD = 0.03;      // disc radius = ballR * K + PAD (SPEC)
+const DISC_K = 2.2, DISC_PAD = 0.03;      // disc radius = ballR * K + PAD
 const DISC_INNER = 1.04, DISC_INNER_PAD = 0.004;
 const CORE_K = 0.35, CORE_MIN = 0.006;    // event horizon radius = ballR * K (+ a minimum while it forms)
 const HELD_FULL = 150;                    // held count for "fully charged"
 const SPIN0 = 1.4, SPIN_S = 4.5, SPIN_H = 6.5;   // rad/s disc spin: base + strength + charge
 const BURST_T = 0.38;                     // s: the disc flares outward and fades after an explosion
 const CONE_LEN = 0.35, CONE_MOUTH = 0.16, CONE_NOZZLE = 0.02;
-const CONE_OFF = 0.03;                    // apex = palm + normal * this (SPEC vacuum core)
-const GRIP_OFF = 0.035, GRIP_R = 0.065;   // sculpt grab sphere (SPEC)
+const CONE_OFF = 0.03;                    // apex = palm + normal * this (sim.js VAC_OFF: the vacuum core)
+const GRIP_OFF = 0.035, GRIP_R = 0.065;   // sculpt grab sphere (sim.js GRIP_OFF; drawn a little smaller than GRAB_R)
 const CURSOR_R = 0.028, CONTROLLER_R = 0.02;
 const TIP_DOT_VR = 0.16, TIP_DOT_PT = 0.85;
+const TIP_PULL_PT = 0.012;                // m: passthrough fingertip / pinch dots move this much toward the eye
+                                          // (same screen size and place) so the hand occluder never hides them
+const OCC_SCALE = 0.85;                   // occluder capsules are thinner than the tracked hand (tracking error)
+const OCC_PRESENCE = 0.5;                 // ... and only while the hand is solidly tracked (no hole at a stale pose)
+const BH_GLOW = 1.5, BH_GLOW_K = 4.5;     // black-hole glow: half size (× disc radius), falloff sharpness
+const BH_GLOW_CROP = 0.75;                // ... drawn on a quad cropped to this (the falloff is ~3.5 % there)
+const BH_GLOW_EDGE = Math.exp(-BH_GLOW_CROP * BH_GLOW_CROP * BH_GLOW_K) * (1 - BH_GLOW_CROP * BH_GLOW_CROP);
+const GULP_RATE_TAU = 0.25;               // s: consume-rate window (vacuum nozzle "gulp")
+const GULP_FULL = 12;                     // consumes per second for a full gulp
+const GULP_TAU = 0.12;                    // s: the gulp eases toward the rate (a stream glows steadily, no flicker)
 const SPH = 0.8;                          // impostor sphere radius as a fraction of its quad
 const MAX_SPRITES = 48;
 const THEME_FADE = 0.6;
+const WARM_DRAWS = 3;                     // first draws: sprites + cone drawn empty so their GL state exists up front
 
 /* ---- render order (transparent pass): effects after the glass (-10) and orb halos (20); the shell LAST, because
-   its depth prepass would otherwise hide transparent things drawn after it (e.g. a menu panel behind a finger) ---- */
-const RO_SPRITES = 30, RO_CONE = 31, RO_SHELL_DEPTH = 1000, RO_SHELL = 1001;
+   its depth prepass would otherwise hide transparent things drawn after it (e.g. a menu panel behind a finger).
+   The passthrough occluder is opaque and goes before every other opaque object. ---- */
+const RO_SPRITES = 30, RO_CONE = 31, RO_SHELL_DEPTH = 1000, RO_SHELL = 1001, RO_OCCLUDER = -1000;
 
 /* ---- sprite types (must match the fragment shader) ---- */
 const T_GLOW = 0, T_BALL = 1, T_CORE = 2, T_BUBBLE = 3, T_DISC = 4, T_DOT = 5, T_RING = 6;
@@ -139,6 +154,7 @@ attribute vec4 aN;        // palm normal xyz, cross-section flatten
 attribute vec4 aG;        // glow A, glow B, hand index, -
 uniform vec4 uW0, uW1;    // wrist xyz, presence
 uniform vec4 uF0, uF1;    // forward xyz, charge
+uniform float uRScale;    // capsule radius scale (1 = glass shell; the passthrough occluder is thinner)
 varying vec3 vW;
 varying vec3 vNrm;
 varying vec4 vInfo;       // x glow, y distance along the hand from the wrist (m), z presence, w charge
@@ -152,7 +168,7 @@ void main() {
   X = xl > 1e-4 ? X / xl : normalize(cross(Y, abs(Y.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
   vec3 Z = cross(X, Y);
   float fl = max(aN.w, 0.2);
-  float r = mix(aA.w, aB.w, aEnd);
+  float r = mix(aA.w, aB.w, aEnd) * uRScale;
   vec3 d = position;
   vec3 wp = mix(A, B, aEnd) + (X * d.x + Y * d.y + Z * (d.z * fl)) * r;
   vNrm = normalize(X * d.x + Y * d.y + Z * (d.z / fl));
@@ -169,6 +185,12 @@ varying vec4 vInfo;
 void main() {
   // the dissolved forearm must not hide the rest of the hand's shell
   if (smoothstep(${WRIST_FADE0.toFixed(3)}, ${WRIST_FADE1.toFixed(3)}, vInfo.y) < 0.35) discard;
+  gl_FragColor = vec4(0.0);
+}`;
+
+// Mixed-reality hand occluder: depth only (colour writes are off), the whole capsule set including the wrist.
+const OCCLUDER_FS = /* glsl */`
+void main() {
   gl_FragColor = vec4(0.0);
 }`;
 
@@ -232,11 +254,14 @@ void main() {
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   } else {
     // camera-facing, built in view space (correct per eye). Glows are pulled toward the eye by half their size
-    // so the sphere they surround never cuts them; the event horizon stays where it is.
+    // so the sphere they surround never cuts them; the event horizon stays where it is; dots add p1 metres (the
+    // passthrough fingertip dots clear the hand occluder). The pull scales position and size alike: same pixels.
     vec4 mv = viewMatrix * vec4(aP.xyz, 1.0);
     float dist = max(length(mv.xyz), 1e-4);
-    float pull = aT.x > 1.5 && aT.x < 2.5 ? 0.0 : min(s * 0.5, dist * 0.5);
+    float extra = aT.x > 4.5 && aT.x < 5.5 ? aT.y : 0.0;
+    float pull = aT.x > 1.5 && aT.x < 2.5 ? 0.0 : min(s * 0.5 + extra, dist * 0.5);
     float k = (dist - pull) / dist;
+    s = min(s, dist * 0.7);                 // fill-rate cap: a glow at the eye covers at most ~35° (half angle)
     mv.xyz *= k;
     mv.xy += position.xy * s * k;
     gl_Position = projectionMatrix * mv;
@@ -244,14 +269,17 @@ void main() {
   if (s <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
+// Additive / premultiplied FX: fragment math at mediump (fp16 on Quest), after three's highp prefix (tone mapping
+// and colour-space helpers stay highp). vT stays highp: it carries the disc spin phase, which grows without bound.
 const SPRITE_FS = /* glsl */`
+precision mediump float;
 uniform vec3 uDiscIn, uDiscMid, uDiscOut;
 uniform float uRainbow;
 varying vec2 vUv;
 varying vec4 vC;
-varying vec4 vT;
+varying highp vec4 vT;
 varying vec3 vVD;
-vec3 hue(float h) { return clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
+vec3 hue(highp float h) { return clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
 void main() {
   float type = vT.x;
   float r = length(vUv);
@@ -260,8 +288,12 @@ void main() {
   vec3 col = vec3(0.0);
   float alpha = 0.0;
   float I = vC.a;
-  if (type < 0.5) {                                   // GLOW
-    float a = exp(-r2 * vT.y) * (1.0 - r2);
+  if (type < 0.5) {                                   // GLOW: p1 sharpness; a cropped quad has p2 = crop, p3 = edge
+    // value: the profile is evaluated at r × crop, minus its edge value weighted by r^4, so the inner glow is
+    // unchanged and it still ends at 0 on the quad edge (p2 = p3 = 0: the plain profile)
+    float cr = vT.z > 0.0 ? vT.z : 1.0;
+    float q2 = r2 * cr * cr;
+    float a = exp(-q2 * vT.y) * (1.0 - q2) - vT.w * r2 * r2;
     col = vC.rgb * a * I;
   } else if (type < 1.5) {                            // BALL: glass sphere impostor (cursor, controller)
     float rs = r / ${SPH.toFixed(2)};
@@ -298,7 +330,7 @@ void main() {
     if (x > 0.0) {
       float th = atan(vUv.y, vUv.x);
       float lr = log(max(r, 1e-3));
-      float spin = vT.z;
+      highp float spin = vT.z;                       // (highp: unbounded phase)
       float arms = 0.5 + 0.5 * sin(th * 3.0 - lr * 7.5 + spin);
       arms *= arms; arms *= arms;
       float fine = 0.5 + 0.5 * sin(th * 13.0 - lr * 26.0 + spin * 1.7);
@@ -355,14 +387,17 @@ void main() {
   if (aCfg.x <= 0.001) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
 
+// mediump like the sprites; the world position (view vector) and the scroll phase (grows without bound) stay highp
 const CONE_FS = /* glsl */`
+precision mediump float;
 uniform vec3 uFx, uHand;
 varying vec2 vUv;
-varying vec3 vW;
+varying highp vec3 vW;
 varying vec3 vNrm;
-varying vec4 vCfg;
+varying highp vec4 vCfg;
 void main() {
-  float I = vCfg.x, phase = vCfg.y, inflow = vCfg.z;
+  float I = vCfg.x, inflow = vCfg.z;
+  highp float phase = vCfg.y;
   float v = vUv.y;
   vec3 V = normalize(cameraPosition - vW);
   float rim = 1.0 - abs(dot(normalize(vNrm), V));
@@ -455,7 +490,7 @@ export class HandsView {
 
     // ---- per-hand smoothed effect state ----
     this._st = [0, 1].map(() => ({
-      bh: 0, vac: 0, grab: 0, pinch: 0, spin: Math.random() * 6, cone: 0, gulp: 0, grabPulse: 0,
+      bh: 0, vac: 0, grab: 0, pinch: 0, spin: Math.random() * 6, cone: 0, gulp: 0, cons: 0, rate: 0, grabPulse: 0,
       burst: 0, burstR: 0, bx: 0, by: 0, bz: 0, bnx: 0, bny: 0, bnz: -1, closed: 0, discR: 0,
     }));
 
@@ -484,7 +519,7 @@ export class HandsView {
       uW0: { value: new THREE.Vector4() }, uW1: { value: new THREE.Vector4() },
       uF0: { value: new THREE.Vector4(0, 0, -1, 0) }, uF1: { value: new THREE.Vector4(0, 0, -1, 0) },
       uHand: this._u.hand, uFx: this._u.fx, uKey: { value: new THREE.Vector3().fromArray(KEY_DIR).normalize() },
-      uTime: this._u.time,
+      uTime: this._u.time, uRScale: { value: 1 },
     };
     this._shellDepthMat = new THREE.ShaderMaterial({
       name: 'HandShellDepth', vertexShader: SHELL_VS, fragmentShader: SHELL_DEPTH_FS, uniforms: this._hu,
@@ -503,6 +538,18 @@ export class HandsView {
     this.shell.name = 'hands-shell';
     this.shell.frustumCulled = false;
     this.shell.renderOrder = RO_SHELL;
+
+    // ---- passthrough hand occluder: same capsules, opaque depth-only, first in the opaque pass ----
+    this._occMat = new THREE.ShaderMaterial({
+      name: 'HandOccluder', vertexShader: SHELL_VS, fragmentShader: OCCLUDER_FS,
+      uniforms: { ...this._hu, uRScale: { value: OCC_SCALE } },   // shares the hand uniforms, thinner capsules
+      transparent: false, colorWrite: false, depthWrite: true, depthTest: true,
+    });
+    this.occluder = new THREE.Mesh(sg, this._occMat);
+    this.occluder.name = 'hands-occluder';
+    this.occluder.frustumCulled = false;
+    this.occluder.renderOrder = RO_OCCLUDER;
+    this.occluder.visible = false;
 
     // ---- sprites ----
     const pg = new THREE.InstancedBufferGeometry();
@@ -555,7 +602,13 @@ export class HandsView {
     this.cone.renderOrder = RO_CONE;
     this.cone.visible = false;
 
-    this.object.add(this.sprites, this.cone, this.shellDepth, this.shell);
+    // GPU warm-up: the sprite batch and the cone are first drawn empty (one clipped zero-size sprite; cones at
+    // intensity 0, clipped in their vertex shader) on the landing page, so their GL buffers and vertex arrays
+    // exist before the first hand effect or vacuum. Counted in real draws of the cone.
+    this._warm = WARM_DRAWS;
+    this.cone.onAfterRender = () => { if (this._warm > 0) this._warm--; };
+
+    this.object.add(this.occluder, this.sprites, this.cone, this.shellDepth, this.shell);
   }
 
   /* ---------------------------------------------------------------- public API ---- */
@@ -569,7 +622,8 @@ export class HandsView {
     this._fadeT = 0;
   }
 
-  /** Mixed reality: the real hands are visible, so only fingertip dots and the palm effects are drawn. */
+  /** Mixed reality: the real hands are visible, so only fingertip dots and the palm effects are drawn, plus a
+   *  depth-only occluder so orbs and effects behind the real hands are hidden by them. */
   setPassthrough(on) {
     this.passthrough = !!on;
   }
@@ -602,27 +656,35 @@ export class HandsView {
           st.burst = 1; st.burstR = clamp(st.discR, 0.06, 0.3);
           if (finVec(e)) { st.bx = e.x; st.by = e.y; st.bz = e.z; }
           if (Number.isFinite(e.nx) && Number.isFinite(e.ny) && Number.isFinite(e.nz)) { st.bnx = e.nx; st.bny = e.ny; st.bnz = e.nz; }
-        } else if (e.type === 'consume') st.gulp = Math.min(1.6, st.gulp + (e.special ? 0.9 : 0.45));
+        } else if (e.type === 'consume') st.cons += e.special ? 2 : 1;
         else if (e.type === 'grab') st.grabPulse = 1;
       }
     }
 
     this._ns = 0;
-    let coneOn = false, shellOn = false;
+    let coneOn = false, shellOn = false, occOn = false;
     for (let k = 0; k < 2; k++) {
       const hs = hands && hands[k];
       const st = this._st[k];
       const ok = this._updateHand(k, hs, st, sim, mode, dt);
       if (ok & 1) shellOn = true;
       if (ok & 2) coneOn = true;
+      if (ok & 4) occOn = true;
     }
     this._aA.needsUpdate = true; this._aB.needsUpdate = true; this._aN.needsUpdate = true;
     this.shell.visible = this.shellDepth.visible = shellOn;
-    this.cone.visible = coneOn;
-    if (coneOn) { this._acA.needsUpdate = true; this._acD.needsUpdate = true; this._acC.needsUpdate = true; }
-    this._spriteGeo.instanceCount = this._ns;
-    this.sprites.visible = this._ns > 0;
-    if (this._ns > 0) {
+    this.occluder.visible = occOn;
+    const warm = this._warm > 0;
+    this.cone.visible = coneOn || warm;          // (warm-up: both cones at intensity 0, clipped)
+    if (coneOn || warm) { this._acA.needsUpdate = true; this._acD.needsUpdate = true; this._acC.needsUpdate = true; }
+    let ns = this._ns;
+    if (ns === 0 && warm) {                      // warm-up: one zero-size, zero-intensity sprite (clipped)
+      this._pP.fill(0, 0, 4); this._pC.fill(0, 0, 4); this._pN.fill(0, 0, 4); this._pT.fill(0, 0, 4);
+      ns = 1;
+    }
+    this._spriteGeo.instanceCount = ns;
+    this.sprites.visible = ns > 0;
+    if (ns > 0) {
       this._apP.needsUpdate = true; this._apN.needsUpdate = true; this._apC.needsUpdate = true; this._apT.needsUpdate = true;
     }
   }
@@ -630,11 +692,12 @@ export class HandsView {
   dispose() {
     this.shell.geometry.dispose(); this.sprites.geometry.dispose(); this.cone.geometry.dispose();
     this._shellMat.dispose(); this._shellDepthMat.dispose(); this._spriteMat.dispose(); this._coneMat.dispose();
+    this._occMat.dispose();
   }
 
   /* ---------------------------------------------------------------- internals ---- */
 
-  /** Returns bit 1 = shell drawn for this hand, bit 2 = cone drawn. */
+  /** Returns bit 1 = shell drawn for this hand, bit 2 = cone drawn, bit 4 = occluder drawn (passthrough). */
   _updateHand(k, hs, st, sim, mode, dt) {
     const W = k === 0 ? this._hu.uW0.value : this._hu.uW1.value;
     const F = k === 0 ? this._hu.uF0.value : this._hu.uF1.value;
@@ -660,7 +723,11 @@ export class HandsView {
     st.closed = approach(st.closed, live ? 1 - clamp(fin(hs.openness, 1), 0, 1) : 0, 20, 20, dt);
     st.spin += dt * (SPIN0 + SPIN_S * st.bh + SPIN_H * heldF * st.bh);
     st.cone += dt * (1.2 + 3.8 * inflow + 1.5 * st.vac);
-    st.gulp = Math.max(0, st.gulp - dt * 5);
+    // vacuum gulp: the consume rate (1/s, leaky count: each consume adds 1/window) drives a smoothed 0..1 level,
+    // so a stream of pops glows steadily instead of flickering at 5-15 Hz
+    st.rate = st.rate * Math.exp(-dt / GULP_RATE_TAU) + st.cons / GULP_RATE_TAU;
+    st.cons = 0;
+    st.gulp += (clamp(st.rate / GULP_FULL, 0, 1) - st.gulp) * (1 - Math.exp(-dt / GULP_TAU));
     st.grabPulse = Math.max(0, st.grabPulse - dt * 4);
     st.burst = Math.max(0, st.burst - dt / BURST_T);
     if (st.spin > 1e4) st.spin -= 1e4;
@@ -669,14 +736,14 @@ export class HandsView {
     const fx = this._u.fx.value, dc = this._u.dot.value;
     const charge = Math.max(st.bh * (0.45 + 0.55 * heldF), st.vac * 0.7, st.grab * 0.35);
 
-    // ---- shell ----
+    // ---- shell (VR: glass) / occluder (passthrough: depth only, only while solidly tracked) ----
     let bits = 0;
     const isHand = src === 'hand' || src === 'synthetic';
-    const showShell = isHand && live && !this.passthrough && this._writeShell(k, hs);
-    if (!showShell) this._hideShell(k);
-    W.w = showShell ? pres : 0;
+    const draw = isHand && live && (!this.passthrough || pres >= OCC_PRESENCE) && this._writeShell(k, hs);
+    if (!draw) this._hideShell(k);
+    W.w = draw ? pres : 0;
     F.w = charge;
-    if (showShell) bits |= 1;
+    if (draw) bits |= this.passthrough ? 4 : 1;
 
     if (!live && st.burst <= 0) return bits;
     const nx = live ? nrm.x : 0, ny = live ? nrm.y : 0, nz = live ? nrm.z : -1;
@@ -687,7 +754,9 @@ export class HandsView {
       const discR = ballR * DISC_K + DISC_PAD;
       st.discR = discR;
       const inner = (ballR * DISC_INNER + DISC_INNER_PAD) / discR;
-      this._sprite(core.x, core.y, core.z, discR * 1.5, 0, 0, 0, 0, fx.x, fx.y, fx.z, s * (0.07 + 0.16 * heldF), T_GLOW, 4.5, 0, 0);
+      // soft glow around the ball (cropped quad: the same falloff on 56 % of the pixels)
+      this._sprite(core.x, core.y, core.z, discR * BH_GLOW * BH_GLOW_CROP, 0, 0, 0, 0, fx.x, fx.y, fx.z,
+        s * (0.07 + 0.16 * heldF), T_GLOW, BH_GLOW_K, BH_GLOW_CROP, BH_GLOW_EDGE);
       const rc = (CORE_MIN + CORE_K * ballR) * (0.55 + 0.45 * s);
       this._sprite(core.x, core.y, core.z, rc / 0.7, 0, 0, 0, 0, fx.x, fx.y, fx.z, s, T_CORE, 0.9 + 0.8 * heldF, 0, 0);
       this._sprite(core.x, core.y, core.z, discR, nx, ny, nz, 1, 1, 1, 1, s * (0.42 + 0.5 * heldF) * this._discGain, T_DISC, inner, st.spin, heldF);
@@ -712,7 +781,7 @@ export class HandsView {
       this._cD[o] = nx; this._cD[o + 1] = ny; this._cD[o + 2] = nz; this._cD[o + 3] = CONE_MOUTH * (0.6 + 0.4 * st.vac);
       this._cC[o] = I; this._cC[o + 1] = st.cone; this._cC[o + 2] = inflow; this._cC[o + 3] = CONE_NOZZLE;
       bits |= 2;
-      this._sprite(ax, ay, az, 0.045 + 0.02 * st.gulp, 0, 0, 0, 0, fx.x, fx.y, fx.z, st.vac * (0.35 + 0.5 * inflow + 0.6 * st.gulp), T_GLOW, 4, 0, 0);
+      this._sprite(ax, ay, az, 0.045 + 0.015 * st.gulp, 0, 0, 0, 0, fx.x, fx.y, fx.z, st.vac * (0.3 + 0.45 * inflow + 0.3 * st.gulp), T_GLOW, 4, 0, 0);
     } else this._cC[k * 4] = 0;
 
     // ---- sculpt: grab bubble at the grip, bright pinch point ----
@@ -725,7 +794,8 @@ export class HandsView {
     if (st.pinch > 0.003 && finVec(hs.pinchPos)) {
       const p = hs.pinchPos;
       this._sprite(p.x, p.y, p.z, 0.028, 0, 0, 0, 0, fx.x, fx.y, fx.z, st.pinch * 0.35 * pres, T_GLOW, 5, 0, 0);
-      this._sprite(p.x, p.y, p.z, 0.018, 0, 0, 0, 0, dc.x, dc.y, dc.z, st.pinch * 2.0 * pres, T_DOT, 0, 0, 0);
+      this._sprite(p.x, p.y, p.z, 0.018, 0, 0, 0, 0, dc.x, dc.y, dc.z, st.pinch * 2.0 * pres, T_DOT,
+        this.passthrough ? TIP_PULL_PT : 0, 0, 0);
     }
 
     // ---- cursor ball (mouse) / controller sphere ----
@@ -742,11 +812,12 @@ export class HandsView {
       const j = hs.joints;
       const I = (this.passthrough ? TIP_DOT_PT : TIP_DOT_VR * (1 + 0.8 * charge)) * pres;
       const sz = this.passthrough ? 0.0105 : 0.009;
+      const pull = this.passthrough ? TIP_PULL_PT : 0;      // in front of the hand occluder
       if (j && j.length >= 75) {
         for (let t = 4; t <= 24; t += 5) {
           const o = t * 3;
           const x = j[o], y = j[o + 1], z = j[o + 2];
-          if (x === x && y === y && z === z) this._sprite(x, y, z, sz, 0, 0, 0, 0, dc.x, dc.y, dc.z, I, T_DOT, 0, 0, 0);
+          if (x === x && y === y && z === z) this._sprite(x, y, z, sz, 0, 0, 0, 0, dc.x, dc.y, dc.z, I, T_DOT, pull, 0, 0);
         }
       }
     }

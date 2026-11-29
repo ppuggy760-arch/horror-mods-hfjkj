@@ -1,5 +1,7 @@
-// ORBHOLE — hud.js: floating text around the blob — a soft hint below it, a big mode title that flashes in
-// front of it, and the vacuum score above it.
+// ORBHOLE — hud.js: floating text stacked above the blob, so it never covers the ball or your hands: the vacuum
+// score just above it, a soft hint above and behind it (~0.65 m away, a few degrees below eye level) and a big
+// mode title that flashes above that. The title fades while a vacuum stream runs, and the hint and title dim
+// while a held ball is between them and your eyes.
 //
 //   const hud = new HUD(); scene.add(hud.object);
 //   hud.update(dt, head, headFwd, sim)   every frame (sim may be null: uses the default anchor)
@@ -21,23 +23,30 @@ import {
   FONT_DISPLAY, FONT_BODY, MASK_FILL, MASK_GLOW, MASK_SCRIM,
 } from './text.js';
 
-/* ---- tunables: placement (relative to the blob anchor) ---- */
+/* ---- tunables: placement (relative to the blob anchor; depth test is off, so nothing may sit in front of it) ---- */
 const DEFAULT_ANCHOR = { x: 0, y: 1.15, z: -0.45 };
 const BLOB_R_DEFAULT = 0.1, BLOB_R_MIN = 0.06, BLOB_R_MAX = 0.28;
-const HINT_DROP = 0.085;          // m below the blob's bottom
-const HINT_TOWARD = 0.05;         // m toward the player
-const TITLE_UP = 0.06;            // m above the blob centre ...
-const TITLE_TOWARD = 0.13;        // ... and this far toward the player (in front of the blob)
-const SCORE_UP = 0.095;           // m above the blob's top
+const SCORE_UP = 0.095;           // m above the blob's top (in its plane)
+const HINT_UP = 0.16;             // m above the blob's top ...
+const HINT_TOWARD = -0.20;        // ... and this far behind it (away from the player): ~0.65 m from the eyes
+const TITLE_UP = 0.27;            // m above the blob's top: above the hint, never overlapping it or the score
+const TITLE_TOWARD = -0.20;       // behind the blob, like the hint
 const FOLLOW_TAU = 0.3;           // s position smoothing (no jitter when the blob breathes)
 const COLOR_TAU = 0.35;           // s theme crossfade
 const RO_HUD = 940;               // after world effects, before the menu (950) and hands (1000)
+const HUD_TEX_SCALE = 1.25;       // texels per logical px for the hint and title (the hint spans ~37°, ~900 px on a
+                                  // Quest 3: 1225 texels is plenty with mipmaps; a mode change uploads 2.7 MB, not 6.9)
+const SCRIM_K = 0.7;              // dark backdrop behind hint + title: white text stays legible over a bright room (MR)
+const OCCLUDE_R = 0.2;            // m: a held ball this close to the eye -> text line dims the text ...
+const OCCLUDE_DIM = 0.25;         // ... to this
+const VAC_STREAM_MIN = 0.05;      // sim.inflow above this = a vacuum stream is running (the title fades out)
 /* ---- tunables: hint ---- */
 const HINT_PX_W = 980, HINT_PX_H = 220, HINT_W = 0.44;   // canvas logical px, plane width (m)
 const HINT_FONT = 40, HINT_LINE = 52;     // ≈ 1.8 cm text at ~0.6 m: comfortably legible on a Quest 2
 const HINT_IN = 0.5, HINT_OUT = 0.8, HINT_SWAP_OUT = 0.16;
 /* ---- tunables: title ---- */
-const TITLE_PX_W = 820, TITLE_PX_H = 260, TITLE_W = 0.3;
+const TITLE_PX_W = 820, TITLE_PX_H = 260, TITLE_W = 0.4;
+const TITLE_GLOW = 0.75, TITLE_GLOW_FLASH = 0.6;           // glow bloom (steady, extra at the start)
 const TITLE_IN = 0.22, TITLE_HOLD = 1.55, TITLE_OUT = 0.65;
 const TITLE_RISE = 0.016;
 /* ---- tunables: score ---- */
@@ -174,10 +183,10 @@ export class HUD {
     this.fill.copy(this.fillT); this.glow.copy(this.glowT); this.combo.copy(this.comboT);
 
     // ---- hint
-    this.hintC = makeCanvasTexture(HINT_PX_W, HINT_PX_H);
+    this.hintC = makeCanvasTexture(HINT_PX_W, HINT_PX_H, HUD_TEX_SCALE);
     this.hintMat = hudMaterial(MASK_VERT, MASK_FRAG, {
       uMap: { value: this.hintC.texture }, uFill: { value: this.fill }, uGlow: { value: this.glow },
-      uGlowK: { value: 0.5 }, uScrimK: { value: 0.5 }, uOpacity: { value: 0 }, uSweep: { value: -1 },
+      uGlowK: { value: 0.5 }, uScrimK: { value: SCRIM_K }, uOpacity: { value: 0 }, uSweep: { value: -1 },
     });
     this.hintMesh = new THREE.Mesh(new THREE.PlaneGeometry(HINT_W, HINT_W * HINT_PX_H / HINT_PX_W), this.hintMat);
     this.hintMesh.renderOrder = RO_HUD;
@@ -187,10 +196,10 @@ export class HUD {
     this._hint = { text: '', next: null, nextSecs: 0, a: 0, t: 0, secs: 0, phase: 'off' };
 
     // ---- title
-    this.titleC = makeCanvasTexture(TITLE_PX_W, TITLE_PX_H);
+    this.titleC = makeCanvasTexture(TITLE_PX_W, TITLE_PX_H, HUD_TEX_SCALE);
     this.titleMat = hudMaterial(MASK_VERT, MASK_FRAG, {
       uMap: { value: this.titleC.texture }, uFill: { value: this.fill }, uGlow: { value: this.glow },
-      uGlowK: { value: 0.9 }, uScrimK: { value: 0.42 }, uOpacity: { value: 0 }, uSweep: { value: -1 },
+      uGlowK: { value: TITLE_GLOW }, uScrimK: { value: SCRIM_K }, uOpacity: { value: 0 }, uSweep: { value: -1 },
     });
     this.titleMesh = new THREE.Mesh(new THREE.PlaneGeometry(TITLE_W, TITLE_W * TITLE_PX_H / TITLE_PX_W), this.titleMat);
     this.titleMesh.renderOrder = RO_HUD + 1;
@@ -200,6 +209,8 @@ export class HUD {
     this.titleGroup.add(this.titleMesh);
     this.object.add(this.titleGroup);
     this._title = { text: '', sub: '', t: 99, on: false };
+    // getting out of the way: title fade for a vacuum stream, dimming while a held ball is in the line of sight
+    this.titleVac = 1; this.hintDim = 1; this.titleDim = 1;
 
     // ---- score
     this.digitC = makeCanvasTexture(CELL_W * ATLAS_COLS, CELL_H * Math.ceil(GLYPHS.length / ATLAS_COLS));
@@ -326,9 +337,31 @@ export class HUD {
     const tl = Math.hypot(tx, tz);
     if (tl > 1e-4) { tx /= tl; tz /= tl; } else { tx = 0; tz = 1; }
 
-    this._updateHint(dt, A, tx, tz, hd);
-    this._updateTitle(dt, A, tx, tz, hd);
+    // the title makes way for a vacuum stream (it would sit right in its path)
+    const inf = sim && sim.inflow ? Math.max(fin(sim.inflow[0]) ? sim.inflow[0] : 0, fin(sim.inflow[1]) ? sim.inflow[1] : 0) : 0;
+    const vac = !!sim && sim.mode === 'vacuum' && inf > VAC_STREAM_MIN;
+    this.titleVac += ((vac ? 0 : 1) - this.titleVac) * (1 - Math.exp(-dt * (vac ? 10 : 3)));
+
+    this._updateHint(dt, A, tx, tz, hd, sim);
+    this._updateTitle(dt, A, tx, tz, hd, sim);
     this._updateScore(dt, A, hd);
+  }
+
+  // Is a held ball (a core with orbs held) within OCCLUDE_R of the segment from the eyes to p?
+  _occluded(hd, p, sim) {
+    if (!sim || !sim.core || !sim.held) return false;
+    const sx = p.x - hd.x, sy = p.y - hd.y, sz = p.z - hd.z;
+    const L2 = sx * sx + sy * sy + sz * sz;
+    if (!(L2 > 1e-8)) return false;
+    for (let k = 0; k < 2; k++) {
+      const c = sim.core[k];
+      if (!(sim.held[k] > 0) || !finVec(c)) continue;
+      const cx = c.x - hd.x, cy = c.y - hd.y, cz = c.z - hd.z;
+      const t = clamp01((cx * sx + cy * sy + cz * sz) / L2);
+      const dx = cx - sx * t, dy = cy - sy * t, dz = cz - sz * t;
+      if (dx * dx + dy * dy + dz * dz < OCCLUDE_R * OCCLUDE_R) return true;
+    }
+    return false;
   }
 
   /* ---------------------------------------------------------------- hint */
@@ -359,7 +392,7 @@ export class HUD {
     ct.texture.needsUpdate = true;
   }
 
-  _updateHint(dt, A, tx, tz, hd) {
+  _updateHint(dt, A, tx, tz, hd, sim) {
     const H = this._hint;
     H.t += dt;
     switch (H.phase) {
@@ -374,11 +407,13 @@ export class HUD {
     }
     const m = this.hintMesh;
     m.visible = H.a > 0.002;
-    if (!m.visible) return;
+    if (!m.visible) { this.hintDim = 1; return; }
     const e = easeOutCubic(H.a);
-    this.hintMat.uniforms.uOpacity.value = e;
-    m.position.set(A.x + tx * HINT_TOWARD, A.y - this.blobR - HINT_DROP - 0.01 * (1 - e), A.z + tz * HINT_TOWARD);
+    m.position.set(A.x + tx * HINT_TOWARD, A.y + this.blobR + HINT_UP - 0.01 * (1 - e), A.z + tz * HINT_TOWARD);
     m.lookAt(hd.x, hd.y, hd.z);
+    const dim = this._occluded(hd, m.position, sim) ? OCCLUDE_DIM : 1;
+    this.hintDim += (dim - this.hintDim) * (1 - Math.exp(-dt * 8));
+    this.hintMat.uniforms.uOpacity.value = e * this.hintDim;
   }
 
   /* ---------------------------------------------------------------- title */
@@ -407,13 +442,13 @@ export class HUD {
     ct.texture.needsUpdate = true;
   }
 
-  _updateTitle(dt, A, tx, tz, hd) {
+  _updateTitle(dt, A, tx, tz, hd, sim) {
     const T = this._title;
     T.t += dt;
     const m = this.titleMesh;
     const end = TITLE_IN + TITLE_HOLD + TITLE_OUT;
-    if (!T.on || T.t >= end) { T.on = false; m.visible = false; return; }
-    m.visible = true;
+    if (!T.on || T.t >= end) { T.on = false; m.visible = false; this.titleDim = 1; return; }
+    m.visible = this.titleVac > 0.003;
     let a, s, rise = 0;
     if (T.t < TITLE_IN) {
       const k = T.t / TITLE_IN;
@@ -424,14 +459,16 @@ export class HUD {
       a = 1 - easeOutCubic(k); s = 1 + 0.04 * k; rise = TITLE_RISE * easeOutCubic(k);
     }
     const u = this.titleMat.uniforms;
-    u.uOpacity.value = a;
     const sweepK = (T.t - 0.08) / 0.75;
     u.uSweep.value = sweepK > 0 && sweepK < 1 ? -0.2 + 1.4 * sweepK : -1;
-    u.uGlowK.value = 0.9 + 0.8 * Math.max(0, 1 - T.t / 0.6);
+    u.uGlowK.value = TITLE_GLOW + TITLE_GLOW_FLASH * Math.max(0, 1 - T.t / 0.6);
     const G = this.titleGroup;
-    G.position.set(A.x + tx * TITLE_TOWARD, A.y + TITLE_UP + rise, A.z + tz * TITLE_TOWARD);
+    G.position.set(A.x + tx * TITLE_TOWARD, A.y + this.blobR + TITLE_UP + rise, A.z + tz * TITLE_TOWARD);
     G.lookAt(hd.x, hd.y, hd.z);
     G.scale.setScalar(s);
+    const dim = this._occluded(hd, G.position, sim) ? OCCLUDE_DIM : 1;
+    this.titleDim += (dim - this.titleDim) * (1 - Math.exp(-dt * 8));
+    u.uOpacity.value = a * this.titleVac * this.titleDim;
   }
 
   /* ---------------------------------------------------------------- score */

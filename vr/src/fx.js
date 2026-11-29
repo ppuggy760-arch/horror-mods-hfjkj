@@ -1,6 +1,6 @@
 // fx.js — ORBHOLE one-shot effects: sparks, shockwaves, flashes, vacuum pops, inflow motes.
 //
-// Three instanced draw calls, each skipped (visible = false) when its pool is empty:
+// Three instanced draw calls, each skipped (visible = false) when its pool is empty (after a short warm-up):
 //   sparks   : up to SPARK_CAP view-space billboards stretched along their velocity (hot white core)
 //   sprites  : flashes, afterglows, pop rings, sparkle glints and shock shells (one shader, `type` per
 //              instance; a shell is an analytic projected thin sphere, so it has no polygon edges at any size)
@@ -40,11 +40,12 @@ const RING_R0 = 0.1, RING_R1 = 0.2, RING_LIFE = 0.5, RING_WIDTH = 0.05;   // m, 
 const RING_GAIN = 0.55;
 const SHELL_R0 = 0.07, SHELL_R1 = 0.16, SHELL_LIFE = 0.38, SHELL_GAIN = 0.22;
 
-/* ---- flash ---- */
-const FLASH_SIZE0 = 0.045, FLASH_SIZE1 = 0.075;     // m half-size base + per unit power
+/* ---- flash ---- (comfort: a punchy pop at arm's length, never a white-out of a third of the eye; power above 1,
+   e.g. the two-hand bonus, adds sparks and speed only) */
+const FLASH_SIZE0 = 0.045, FLASH_SIZE1 = 0.04;      // m half-size base + per unit power
 const FLASH_LIFE = 0.16, FLASH_ATTACK = 0.018;
-const FLASH_GAIN = 0.75;
-const AFTERGLOW_LIFE = 0.55, AFTERGLOW_GAIN = 0.22;
+const FLASH_GAIN = 0.55;
+const AFTERGLOW_LIFE = 0.55, AFTERGLOW_GAIN = 0.16;
 
 /* ---- vacuum pop ---- */
 const POP_RING = 0.028, POP_RING_LIFE = 0.24;
@@ -54,7 +55,8 @@ const GOLD = [1.0, 0.72, 0.3];
 const POP_SPARK_SPEED = 0.75;    // pop sparks: slower (× burst speed) ...
 const POP_SPARK_DRAG = 6;        // ... and they stop quickly (1/s), staying close to the palm
 const POP_HEAT_K = 0.12, POP_HEAT_DECAY = 5;   // spark thinning: count / (1 + k * recent pops), decays 1/s
-const POP_MIN_DT = 1 / 24;       // at most this often a pop gets its ring + flash ...
+const POP_MIN_DT = 1 / 24;       // at most this often a pop gets its ring ...
+const POP_FLASH_DT = 1 / 8;      // ... its flash (a stream of flashes at the palm reads as flicker) ...
 const STAR_MIN_DT = 0.12;        // ... and an accent pop its star glint
 
 /* ---- inflow motes ---- */
@@ -71,6 +73,10 @@ const ATTRACTOR_TTL = 0.15;      // s an attractor survives without an inflow() 
 
 /* ---- passthrough ---- */
 const PASS_FLASH = 0.5, PASS_OTHER = 0.85;
+
+/* ---- GPU warm-up: for the first draws every pool draws one zero-intensity instance, so its GL buffers and vertex
+   arrays are created on the landing page instead of in the first blast frame ---- */
+const WARM_DRAWS = 3;
 
 /* ---- types ---- */
 const K_SPARK = 0, K_TWINKLE = 1, K_MOTE = 2;
@@ -119,7 +125,10 @@ void main() {
   gl_Position = projectionMatrix * vec4(p, 1.0);
 }`;
 
+// The fragment stages are additive light only and run at mediump (fp16 on Quest): quad-local metres (<= ~0.4),
+// normalised radii and colours. The statement follows three's highp prefix (tone mapping / colour space stay highp).
 const SPARK_FS = /* glsl */`
+precision mediump float;
 varying vec3 vQ;
 varying vec3 vS;
 varying vec3 vCol;
@@ -174,6 +183,7 @@ void main() {
 }`;
 
 const SPRITE_FS = /* glsl */`
+precision mediump float;
 varying vec2 vUv;
 varying vec4 vCol;
 varying vec2 vRing;
@@ -231,6 +241,7 @@ void main() {
 }`;
 
 const RING_FS = /* glsl */`
+precision mediump float;
 varying vec2 vUv;
 varying vec4 vCol;
 void main() {
@@ -306,7 +317,7 @@ export class FX {
     this.object.name = 'FX';
     this.time = 0;
     this._dt = 1 / 72;
-    this._popHeat = 0; this._popT = -1; this._starT = -1;
+    this._popHeat = 0; this._popT = -1; this._popFlashT = -1; this._starT = -1;
     this.passthrough = false;
     this._rs = 0x2f6b9d1;                 // PRNG state (deterministic, allocation-free)
     this._camX = 0; this._camY = 1.45; this._camZ = 0.3;
@@ -382,6 +393,9 @@ export class FX {
       this.object.add(m);
     });
     this.rings.name = 'fx-rings'; this.sprites.name = 'fx-sprites'; this.sparks.name = 'fx-sparks';
+    // warm-up (see WARM_DRAWS): counted in real draws, so frames stepped without rendering do not use it up
+    this._warm = WARM_DRAWS;
+    this.sparks.onAfterRender = () => { if (this._warm > 0) this._warm--; };
   }
 
   /* ================= public API ================= */
@@ -436,7 +450,7 @@ export class FX {
   /** Bright additive sprite that blooms and fades in ~0.15 s (+ a soft coloured afterglow). */
   flash(pos, power = 1, color = null) {
     if (!readVec(pos, this._p)) return;
-    const pw = clamp(num(power, 1), 0, 2);
+    const pw = clamp(num(power, 1), 0, 1);              // comfort: extra power never makes the flash bigger
     readColor(color, this._c);
     const x = this._p[0], y = this._p[1], z = this._p[2], r = this._c[0], g = this._c[1], b = this._c[2];
     const size = FLASH_SIZE0 + FLASH_SIZE1 * pw, k = (1.1 + 0.9 * pw) * FLASH_GAIN;
@@ -474,6 +488,9 @@ export class FX {
       if (full) {
         this._popT = this.time;
         this._sprite(T_RING, x, y, z, POP_RING * 0.6, POP_RING * 1.5, POP_RING_LIFE, r * 0.7, g * 0.7, b * 0.7, 0, 0);
+      }
+      if (this.time - this._popFlashT >= POP_FLASH_DT) {
+        this._popFlashT = this.time;
         this._sprite(T_FLASH, x, y, z, 0.009, 0.02, 0.07, r * 0.35, g * 0.35, b * 0.35, 0, 0);
       }
       const cnt = Math.max(1, Math.round((POP_SPARKS0 + this._rand() * (POP_SPARKS1 + 1)) * thin));
@@ -560,7 +577,10 @@ export class FX {
   /** Number of live elements per pool (tests / stats). */
   get counts() { return { sparks: this._sn, sprites: this._pn, rings: this._rn }; }
 
-  clear() { this._sn = this._pn = this._rn = 0; this._popHeat = 0; this._popT = this._starT = -1; this._aseen.fill(-1e9); }
+  clear() {
+    this._sn = this._pn = this._rn = 0; this._popHeat = 0; this._popT = this._popFlashT = this._starT = -1;
+    this._aseen.fill(-1e9);
+  }
 
   update(dt, camera) {
     if (!(dt > 0)) dt = 0; else if (dt > 0.1) dt = 0.1;
@@ -802,14 +822,22 @@ export class FX {
     this._commit(this.rings, n, this._aRC, this._aRU, this._aRV, this._aRCol);
   }
 
-  /** Upload only the live range of each attribute and skip the draw call entirely when empty. */
+  /** Upload only the live range of each attribute and skip the draw call entirely when empty. While warming up,
+   *  an empty pool draws one all-zero instance instead (zero size: clipped in the vertex shader, no light). */
   _commit(mesh, n, a0, a1, a2, a3) {
-    mesh.geometry.instanceCount = n;
-    mesh.visible = n > 0;
-    if (n === 0) return;
-    this._upload(a0, n); this._upload(a1, n);
-    if (a2) this._upload(a2, n);
-    if (a3) this._upload(a3, n);
+    let draw = n;
+    if (n === 0 && this._warm > 0) {
+      a0.array.fill(0, 0, a0.itemSize); a1.array.fill(0, 0, a1.itemSize);
+      if (a2) a2.array.fill(0, 0, a2.itemSize);
+      if (a3) a3.array.fill(0, 0, a3.itemSize);
+      draw = 1;
+    }
+    mesh.geometry.instanceCount = draw;
+    mesh.visible = draw > 0;
+    if (draw === 0) return;
+    this._upload(a0, draw); this._upload(a1, draw);
+    if (a2) this._upload(a2, draw);
+    if (a3) this._upload(a3, draw);
   }
 
   _upload(a, n) {

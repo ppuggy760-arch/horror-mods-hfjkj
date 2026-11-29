@@ -12,22 +12,22 @@
 // glass face: the glass is a single full-screen layer (overdraw 1), shaded by one cheap ALU-only shader.
 // The sky is one texture fetch, drawn after the floor at the far plane (early-z rejects the floor half).
 // Ripples are small additive decals on the glass, not a loop in the full-screen shader.
-// The sky texture is baked progressively on the CPU (a few ms per frame) and fades in when done, so there is
-// no start-up hitch. Fog is computed inside these shaders (nothing here relies on scene.fog).
+// The sky texture is baked off the main thread (sky-bake.js in a module Worker; if no Worker can run, on the main
+// thread a few ms per frame) and fades in when done, so there is no hitch, in XR either. Fog is computed inside
+// these shaders (nothing here relies on scene.fog).
 
 import * as THREE from 'three';
 import { THEMES, themeById, hexToLinear, BOX_W, BOX_H, BOX_D } from './config.js';
+import { SkyBaker, GALAXY_N, mulberry32, norm3 } from './sky-bake.js';
 
 /* ---- tunables: sky ---- */
 const SKY_R = 80;                 // m (drawn at the far plane anyway: never clipped, never in front)
 const SKY_TEX_W = 1024, SKY_TEX_H = 512;   // nebula texture (R = nebula 1, G = nebula 2, B = star haze)
 const SKY_SEED = 7;
-const BAKE_MS = 3.0;              // CPU ms per frame spent baking the sky until it is done
+const BAKE_MS = 3.0;              // main-thread fallback only: CPU ms per frame spent baking the sky until done
 const SKY_FADE_IN = 1.6;          // s fade-in of the nebula once baked
 const NEB1_GAIN = 0.75, NEB2_GAIN = 0.55, HAZE_GAIN = 0.16;
-const GALAXY_N = [0.5, 0.86, 0.1];         // normal of the galactic band's great circle: it rises across the
-                                           // view ahead (7° up straight ahead, behind the blob; 30° up on the left)
-const FRONT_DIR = [0.0, 0.18, -1.0];       // the richest nebula sits ahead of the player, behind the blob
+// (the galactic band's orientation, GALAXY_N, lives in sky-bake.js: the stars follow the baked band)
 
 /* ---- tunables: stars + motes ---- */
 const STAR_COUNT = 2400;
@@ -47,6 +47,8 @@ const GRID_MINOR = GRID_MAJOR / 4;
 const GRID_FADE = 0.3;            // 1/m distance fade of the grid
 const FOG_DENSITY = 0.004;        // 1/m² (exp2 fog toward the horizon colour)
 const SHADOW_STRENGTH = 0.55;
+const PLATFORM_REACH = 0.35;      // m past the platform rim where its glow ends (the shader skips it beyond)
+const GAUSS_CUT = 6.0;            // floor light / shadow gaussians are skipped where exp(-x) < exp(-GAUSS_CUT)
 // The disc is a fan of 40 m triangles. A vertex exactly in the eye's plane (view-space z = 0, so clip w = 0) is
 // mis-clipped by software rasterisers (SwiftShader: the floor then draws as flat fog over everything), and
 // emulators start the head at round poses like (0, 1.6, 0) facing -Z, right above the fan centre with rim vertices
@@ -62,10 +64,12 @@ const EDGE_HAZE_K = 9;            // 1/m wide faint haze
 const GLASS_ALPHA0 = 0.012, GLASS_ALPHA_F = 0.085;   // absorption: base + fresnel (premultiplied alpha)
 const GLASS_SHEEN = 0.2;          // fresnel tint
 const BLOB_REFL = 0.025, BLOB_REFL_F = 0.2;          // fake reflection of the glowing blob in each face
+const REFL_CUT_B = 4.5, REFL_CUT_L = 4.75;           // reflections end this many angular radii from their centre
 const RIPPLE_MAX = 12;
 const RIPPLE_LIFE0 = 0.55, RIPPLE_LIFE1 = 0.3;       // s: life = LIFE0 + LIFE1 * strength
 const RIPPLE_R0 = 0.07, RIPPLE_R1 = 0.18;            // m: max radius = R0 + R1 * strength
 const RIPPLE_MERGE_D = 0.06, RIPPLE_MERGE_T = 0.07;  // a hit this close to a fresh ripple boosts it instead
+const WARM_DRAWS = 3;             // first draws: the ripple batch is drawn (empty) so its GL state exists up front
 
 /* ---- tunables: theme ---- */
 const THEME_FADE = 0.8;           // s
@@ -94,142 +98,9 @@ const ADDITIVE = {
 
 function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 function fin(x, d) { return Number.isFinite(x) ? x : d; }
-function mulberry32(a) {
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function norm3(v) { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
 const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const mul3 = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const add3 = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-
-/* ---- improved Perlin noise (for the one-off sky bake only) ---- */
-const PERM = new Uint8Array(512);
-function seedNoise(seed) {
-  const r = mulberry32(seed), p = new Uint8Array(256);
-  for (let i = 0; i < 256; i++) p[i] = i;
-  for (let i = 255; i > 0; i--) { const j = (r() * (i + 1)) | 0; const t = p[i]; p[i] = p[j]; p[j] = t; }
-  for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
-}
-function grad(h, x, y, z) {
-  const k = h & 15, u = k < 8 ? x : y, v = k < 4 ? y : (k === 12 || k === 14 ? x : z);
-  return ((k & 1) ? -u : u) + ((k & 2) ? -v : v);
-}
-function noise3(x, y, z) {
-  const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
-  const X = fx & 255, Y = fy & 255, Z = fz & 255;
-  x -= fx; y -= fy; z -= fz;
-  const u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10), w = z * z * z * (z * (z * 6 - 15) + 10);
-  const A = PERM[X] + Y, AA = PERM[A] + Z, AB = PERM[A + 1] + Z, B = PERM[X + 1] + Y, BA = PERM[B] + Z, BB = PERM[B + 1] + Z;
-  const l1 = grad(PERM[AA], x, y, z) + u * (grad(PERM[BA], x - 1, y, z) - grad(PERM[AA], x, y, z));
-  const l2 = grad(PERM[AB], x, y - 1, z) + u * (grad(PERM[BB], x - 1, y - 1, z) - grad(PERM[AB], x, y - 1, z));
-  const l3 = grad(PERM[AA + 1], x, y, z - 1) + u * (grad(PERM[BA + 1], x - 1, y, z - 1) - grad(PERM[AA + 1], x, y, z - 1));
-  const l4 = grad(PERM[AB + 1], x, y - 1, z - 1) + u * (grad(PERM[BB + 1], x - 1, y - 1, z - 1) - grad(PERM[AB + 1], x, y - 1, z - 1));
-  const m1 = l1 + v * (l2 - l1), m2 = l3 + v * (l4 - l3);
-  return m1 + w * (m2 - m1);   // ~[-1, 1]
-}
-function fbm(x, y, z, oct) {
-  let s = 0, a = 0.5, n = 0;
-  for (let i = 0; i < oct; i++) {
-    s += a * noise3(x, y, z); n += a;
-    // rotate-ish + scale between octaves (breaks lattice alignment)
-    const nx = 1.7 * x + 1.1 * z + 3.1, ny = 1.9 * y - 0.6 * x + 1.7, nz = 1.8 * z - 0.9 * y + 5.3;
-    x = nx; y = ny; z = nz; a *= 0.5;
-  }
-  return s / n;  // ~[-0.6, 0.6] typically
-}
-
-/* ---- progressive sky bake: R = nebula 1, G = nebula 2, B = unresolved star haze ---- */
-class SkyBaker {
-  constructor(w, h, seed) {
-    this.w = w; this.h = h; this.row = 0; this.done = false;
-    this.data = new Uint8Array(w * h * 4);
-    // one row of samples; rows are sampled at w * cos(latitude) azimuths (equirect rows oversample toward the
-    // poles) and resampled to w texels, which saves about a third of the work
-    this._ra = new Float32Array(w); this._rb = new Float32Array(w); this._rz = new Float32Array(w);
-    seedNoise(seed);
-    this.gn = norm3(GALAXY_N); this.fd = norm3(FRONT_DIR);
-  }
-  /** Bake rows for up to `ms` milliseconds. Returns true when the whole texture is done. */
-  step(ms) {
-    if (this.done) return true;
-    const t0 = performance.now();
-    while (this.row < this.h) {
-      this._row(this.row++);
-      if (performance.now() - t0 > ms) break;
-    }
-    if (this.row >= this.h) this.done = true;
-    return this.done;
-  }
-  _row(y) {
-    const w = this.w, d = this.data, row = y * w * 4;
-    // DataTexture row 0 is uv.y = 0 = the bottom of SphereGeometry (theta measured from +Y)
-    const theta = (1 - (y + 0.5) / this.h) * Math.PI;
-    const st = Math.sin(theta), dy = Math.cos(theta);
-    const hor = clamp((dy + 0.02) / 0.26, 0, 1);      // thins out toward the horizon haze (the floor hides below)
-    const horS = hor * hor * (3 - 2 * hor);
-    if (horS <= 0) {
-      for (let x = 0; x < w; x++) { const o = row + x * 4; d[o] = d[o + 1] = d[o + 2] = 0; d[o + 3] = 255; }
-      return;
-    }
-    const n = Math.min(w, Math.max(32, Math.ceil(w * st)));
-    const A = this._ra, B = this._rb, Z = this._rz;
-    for (let j = 0; j < n; j++) {
-      // SphereGeometry: x = -cos(phi) sin(theta), z = sin(phi) sin(theta)
-      const phi = ((j + 0.5) / n) * Math.PI * 2;
-      this._sample(-Math.cos(phi) * st, dy, Math.sin(phi) * st, j);
-    }
-    for (let x = 0; x < w; x++) {
-      const f = ((x + 0.5) * n) / w - 0.5;
-      const j0 = Math.floor(f), t = f - j0;
-      const ja = (j0 + n) % n, jb = (j0 + 1) % n;
-      const o = row + x * 4;
-      d[o] = Math.min(255, (A[ja] + (A[jb] - A[ja]) * t) * horS * 255 + 0.5) | 0;
-      d[o + 1] = Math.min(255, (B[ja] + (B[jb] - B[ja]) * t) * horS * 255 + 0.5) | 0;
-      d[o + 2] = Math.min(255, (Z[ja] + (Z[jb] - Z[ja]) * t) * horS * 255 + 0.5) | 0;
-      d[o + 3] = 255;
-    }
-  }
-  /** Nebula 1, nebula 2 and star haze for one sky direction, into sample slot j. */
-  _sample(dx, dy, dz, j) {
-    const gn = this.gn, fd = this.fd;
-    const bl = dx * gn[0] + dy * gn[1] + dz * gn[2];
-    const band = Math.exp(-(bl * bl) / (0.3 * 0.3));
-    const core = Math.exp(-(bl * bl) / (0.09 * 0.09));
-    const front = clamp((dx * fd[0] + dy * fd[1] + dz * fd[2] + 0.25) / 1.25, 0, 1);
-    // gentle domain warp (enough to curl the clouds, not enough to marble them)
-    const qx = fbm(dx * 1.3 + 11.3, dy * 1.3 + 2.1, dz * 1.3 - 4.7, 3);
-    const qy = fbm(dx * 1.3 - 7.9, dy * 1.3 + 9.4, dz * 1.3 + 1.3, 3);
-    const qz = fbm(dx * 1.3 + 3.3, dy * 1.3 - 5.2, dz * 1.3 + 7.7, 2);
-    const wx = dx * 2.1 + qx * 0.85, wy = dy * 2.1 + qy * 0.85, wz = dz * 2.1 + qz * 0.85;
-    // nebula 1: cloud density, biased toward the band and the view ahead; ridged filaments inside the clouds
-    const n1 = fbm(wx, wy, wz, 6);
-    let dens = clamp((n1 + 0.3 * band + 0.12 * front - 0.2) / 0.5, 0, 1);
-    dens = dens * dens * (3 - 2 * dens);
-    const rn = fbm(wx * 2.4 + 4.1, wy * 2.4 - 3.3, wz * 2.4 + 8.8, 4);
-    let fil = 1 - Math.min(1, Math.abs(rn) * 3.4);
-    fil = fil * fil; fil = fil * fil * fil;
-    let a = (dens * dens * 0.62 + fil * (0.15 + dens) * 0.42) * (0.3 + 0.7 * band) * (0.5 + 0.5 * front);
-    // nebula 2: separate patches of the second colour, strongest where nebula 1 is thin
-    const n2 = fbm(wx * 1.35 - 13.1, wy * 1.35 + 6.6, wz * 1.35 + 2.2, 5);
-    let dens2 = clamp((n2 + 0.22 * band - 0.17) / 0.45, 0, 1);
-    dens2 = dens2 * dens2 * (3 - 2 * dens2);
-    let b = (dens2 * dens2 * 0.75 + fil * dens2 * 0.25) * (0.25 + 0.75 * band) * (1 - 0.45 * dens) * (0.6 + 0.4 * front);
-    // dark dust lanes down the middle of the band
-    let lane = clamp((fbm(wx * 3.0 + 1.7, wy * 3.0 + 5.5, wz * 3.0 - 2.9, 4) + 0.06) / 0.28, 0, 1);
-    lane = lane * lane * (3 - 2 * lane) * (0.35 * band + 0.65 * core);
-    const keep = 1 - 0.85 * lane;
-    a *= keep; b *= keep;
-    // unresolved stars: the milky glow of the band, mottled by the clouds
-    this._ra[j] = a;
-    this._rb[j] = b;
-    this._rz[j] = (0.22 * band + 0.75 * core) * (0.45 + 0.9 * clamp(n1 + 0.35, 0, 1)) * (1 - 0.7 * lane);
-  }
-}
 
 /* ------------------------------------------------------------------ theme colours ---- */
 
@@ -346,7 +217,10 @@ void main() {
   }
 }`;
 
+// Additive layers (stars + motes, ripples) shade at mediump (fp16 on Quest); the statement follows three's highp
+// prefix, so tone mapping and colour-space helpers stay highp. Floor, glass and sky stay highp.
 const POINTS_FS = /* glsl */`
+precision mediump float;
 varying vec3 vCol;
 varying float vGlint;
 varying float vSoft;
@@ -387,9 +261,9 @@ uniform vec4 uBlob;         // centroid x, z, radius, height above the floor
 uniform vec4 uL0, uL1;      // hand light pools: x, z, intensity, height
 varying vec3 vW;
 
-float gridLine(vec2 p, float cell, float w) {
+// fw = fwidth(p), taken by the caller (outside any branch)
+float gridLine(vec2 p, vec2 fw, float cell, float w) {
   vec2 g = abs(fract(p / cell + 0.5) - 0.5) * cell;     // metres to the nearest line, per axis
-  vec2 fw = max(fwidth(p), vec2(1e-5));
   vec2 l = (1.0 - smoothstep(vec2(w), vec2(w) + fw * 1.25, g)) * min(vec2(1.0), vec2(w) * 2.2 / fw);
   return max(l.x, l.y);
 }
@@ -398,6 +272,14 @@ void main() {
   vec2 d = vW.xz - uBox.xy;
   vec2 l = vec2(uBox.z * d.x - uBox.w * d.y, uBox.w * d.x + uBox.z * d.y);   // box-local floor coords
   float r = length(l);
+  vec2 a = abs(l);
+  vec2 o = vec2(max(a.x, a.y), min(a.x, a.y));       // fold into the first octant
+  float sp = min(o.y, abs(o.x - o.y) * 0.70711);     // distance to a platform spoke (0° or 45°)
+  // screen-space derivatives first, unconditionally: the branches below (coherent regions on screen: outside the
+  // box, near the platform, under the blob / hand lights) contain none, so they skip the work where it adds nothing
+  vec2 fwl = max(fwidth(l), vec2(1e-5));
+  float fwr = max(fwidth(r), 1e-5);
+  float fws = max(fwidth(sp), 1e-5);
   vec3 V = cameraPosition - vW;
   float dist = length(V);
   float vy = V.y / max(dist, 1e-4);
@@ -408,46 +290,46 @@ void main() {
   float fr2 = fr * fr;
   c += uHorizon * (fr2 * fr2 * fr * 0.9);
 
-  // inside the box footprint?
+  // outer grid (box aligned; major lines land on the glass walls), only outside the box footprint
   vec2 inBox = uHalf.xz - abs(l);
-  float inside = step(0.0, min(inBox.x, inBox.y));
+  if (min(inBox.x, inBox.y) < 0.0) {
+    float gfade = exp(-max(dist - 1.5, 0.0) * ${GRID_FADE.toFixed(3)});
+    float major = gridLine(l, fwl, ${GRID_MAJOR.toFixed(4)}, 0.0045);
+    float minor = gridLine(l, fwl, ${GRID_MINOR.toFixed(4)}, 0.0018);
+    c += uRing * (major * 0.2 + minor * 0.045 * gfade) * gfade;
+  }
 
-  // outer grid (box aligned; major lines land on the glass walls), only outside the glass
-  float gfade = exp(-max(dist - 1.5, 0.0) * ${GRID_FADE.toFixed(3)});
-  float major = gridLine(l, ${GRID_MAJOR.toFixed(4)}, 0.0045);
-  float minor = gridLine(l, ${GRID_MINOR.toFixed(4)}, 0.0018);
-  c += uRing * (major * 0.2 + minor * 0.045 * gfade) * gfade * (1.0 - inside);
+  // platform: two faint rings, 8 hairline spokes (by folding, no atan), a thin glowing rim (+ its soft glow, which
+  // is below 1/255 beyond the branch radius)
+  if (r < ${(PLATFORM_R + PLATFORM_REACH).toFixed(3)}) {
+    float plat = 1.0 - smoothstep(${PLATFORM_R.toFixed(3)} - 0.004, ${PLATFORM_R.toFixed(3)} + 0.004, r);
+    float rg = abs(fract(r / 0.4 + 0.5) - 0.5) * 0.4;
+    float rings = (1.0 - smoothstep(0.0011, 0.0011 + fwr * 1.25, rg)) * min(1.0, 0.0026 / fwr) * smoothstep(0.2, 0.35, r);
+    float spokes = (1.0 - smoothstep(0.0008, 0.0008 + fws * 1.25, sp)) * min(1.0, 0.002 / fws) * smoothstep(0.25, 0.6, r);
+    c += uRing * (rings * 0.07 + spokes * 0.025 + 0.004 * (1.0 - r / ${PLATFORM_R.toFixed(3)})) * plat;
+    float rimD = abs(r - ${PLATFORM_R.toFixed(3)});
+    float rim = (1.0 - smoothstep(0.0022, 0.0022 + fwr * 1.3, rimD)) * min(1.0, 0.0045 / fwr);
+    c += uRing * (rim * 0.45 + exp(-rimD * 45.0) * 0.05 + exp(-rimD * 10.0) * 0.01);
+  }
 
-  // platform: two faint rings, 8 hairline spokes (by folding, no atan), a thin glowing rim
-  // (no branch: derivatives stay valid)
-  float plat = 1.0 - smoothstep(${PLATFORM_R.toFixed(3)} - 0.004, ${PLATFORM_R.toFixed(3)} + 0.004, r);
-  float fwr = max(fwidth(r), 1e-5);
-  float rg = abs(fract(r / 0.4 + 0.5) - 0.5) * 0.4;
-  float rings = (1.0 - smoothstep(0.0011, 0.0011 + fwr * 1.25, rg)) * min(1.0, 0.0026 / fwr) * smoothstep(0.2, 0.35, r);
-  vec2 a = abs(l);
-  vec2 o = vec2(max(a.x, a.y), min(a.x, a.y));       // fold into the first octant
-  float sp = min(o.y, abs(o.x - o.y) * 0.70711);     // distance to a spoke (0° or 45°)
-  float fws = max(fwidth(sp), 1e-5);
-  float spokes = (1.0 - smoothstep(0.0008, 0.0008 + fws * 1.25, sp)) * min(1.0, 0.002 / fws) * smoothstep(0.25, 0.6, r);
-  c += uRing * (rings * 0.07 + spokes * 0.025 + 0.004 * (1.0 - r / ${PLATFORM_R.toFixed(3)})) * plat;
-  float rimD = abs(r - ${PLATFORM_R.toFixed(3)});
-  float rim = (1.0 - smoothstep(0.0022, 0.0022 + fwr * 1.3, rimD)) * min(1.0, 0.0045 / fwr);
-  c += uRing * (rim * 0.45 + exp(-rimD * 45.0) * 0.05 + exp(-rimD * 10.0) * 0.01);
-
-  // blob: soft contact shadow under the centroid, ringed by the light its glow throws down
+  // blob: soft contact shadow under the centroid, ringed by the light its glow throws down (both gaussians are
+  // below 1/255 past GAUSS_CUT: skipped there)
   vec2 bd = vW.xz - uBlob.xy;
   float b2 = dot(bd, bd);
   float sig = uBlob.z * 1.25 + 0.04 + 0.06 * uBlob.w;
-  float sh = exp(-b2 / (sig * sig));
-  c *= 1.0 - ${SHADOW_STRENGTH.toFixed(2)} * sh;
   float sig2 = 0.35 + 0.45 * uBlob.w;
-  c += uBlobCol * (exp(-b2 / (sig2 * sig2)) * (0.05 / (1.0 + uBlob.w)) * (1.0 - 0.7 * sh));
+  if (b2 < ${GAUSS_CUT.toFixed(2)} * max(sig * sig, sig2 * sig2)) {
+    float sh = exp(-b2 / (sig * sig));
+    c *= 1.0 - ${SHADOW_STRENGTH.toFixed(2)} * sh;
+    c += uBlobCol * (exp(-b2 / (sig2 * sig2)) * (0.05 / (1.0 + uBlob.w)) * (1.0 - 0.7 * sh));
+  }
 
-  // coloured light pools under active hand cores
+  // coloured light pools under active hand cores (uniform test: off when the hand effect is off)
   vec2 h0 = vW.xz - uL0.xy, h1 = vW.xz - uL1.xy;
   float s0 = 0.12 + 0.22 * uL0.w, s1 = 0.12 + 0.22 * uL1.w;
-  c += uFx * (uL0.z * exp(-dot(h0, h0) / (s0 * s0)) / (1.0 + 2.5 * uL0.w)
-           + uL1.z * exp(-dot(h1, h1) / (s1 * s1)) / (1.0 + 2.5 * uL1.w)) * 0.22;
+  float q0 = dot(h0, h0) / (s0 * s0), q1 = dot(h1, h1) / (s1 * s1);
+  if (uL0.z > 0.0 && q0 < ${GAUSS_CUT.toFixed(2)}) c += uFx * (uL0.z * exp(-q0) / (1.0 + 2.5 * uL0.w) * 0.22);
+  if (uL1.z > 0.0 && q1 < ${GAUSS_CUT.toFixed(2)}) c += uFx * (uL1.z * exp(-q1) / (1.0 + 2.5 * uL1.w) * 0.22);
 
   // fog into the horizon colour (matches the sky below the horizon: the disc edge never shows)
   float fog = 1.0 - exp(-dist * dist * ${FOG_DENSITY.toFixed(5)});
@@ -462,12 +344,13 @@ attribute vec3 aNormal;       // inward face normal (box-local axis)
 uniform vec3 uHalf;
 uniform vec3 uBlob;           // world: glowing blob centre
 uniform vec3 uLightP;         // world: brightest hand effect
+uniform vec2 uBlobR;          // blob radius, light radius
 varying vec3 vLocal;
 varying vec3 vN;
 varying vec3 vW;
 varying vec3 vWN;
-varying vec3 vMirB;
-varying vec3 vMirL;
+varying vec4 vRefB;           // blob's mirror image in this face: unit direction from the eye, angular radius
+varying vec4 vRefL;           // the same for the brightest hand effect
 void main() {
   vec3 lp = position * uHalf;
   lp.y += step(0.5, aNormal.y) * ${FLOOR_LIFT.toFixed(4)};
@@ -476,16 +359,19 @@ void main() {
   vec4 w = modelMatrix * vec4(lp, 1.0);
   vW = w.xyz;
   vWN = normalize(mat3(modelMatrix) * aNormal);
-  // mirror images of the lights across this face's plane (constant per face: exact under interpolation)
-  vMirB = uBlob - 2.0 * dot(uBlob - vW, vWN) * vWN;
-  vMirL = uLightP - 2.0 * dot(uLightP - vW, vWN) * vWN;
+  // mirror images of the lights across this face's plane, seen from the eye: constant over a face (a planar mirror),
+  // so computing them per vertex is exact under interpolation and saves the per-pixel length + divides
+  vec3 mb = uBlob - 2.0 * dot(uBlob - vW, vWN) * vWN - cameraPosition;
+  vec3 ml = uLightP - 2.0 * dot(uLightP - vW, vWN) * vWN - cameraPosition;
+  float lb = length(mb), ll = length(ml);
+  vRefB = vec4(mb / max(lb, 1e-4), (uBlobR.x + 0.012) / max(lb, 0.1));
+  vRefL = vec4(ml / max(ll, 1e-4), (uBlobR.y + 0.02) / max(ll, 0.1));
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
 const GLASS_FS = /* glsl */`
 uniform vec3 uHalf;
 uniform vec3 uEdge, uSheen, uBlobCol, uLightCol, uHorizon;
-uniform vec2 uBlobR;          // blob radius, light radius
 uniform float uLightI;
 uniform float uPass;          // 0 VR .. 1 passthrough
 uniform float uTime;
@@ -493,8 +379,8 @@ varying vec3 vLocal;
 varying vec3 vN;
 varying vec3 vW;
 varying vec3 vWN;
-varying vec3 vMirB;
-varying vec3 vMirL;
+varying vec4 vRefB;
+varying vec4 vRefL;
 void main() {
   // distances (m) to this face's four borders; the normal axis is pushed out of the way
   vec3 m = uHalf - abs(vLocal) + abs(vN) * 1e3;
@@ -521,23 +407,24 @@ void main() {
   sweep = sweep * sweep; sweep *= sweep;
   float edgeI = line * (0.55 + 0.6 * sweep) + glow * 0.13 + haze * 0.02 + corner * 0.4;
 
-  // fake reflections: the glowing blob and the active hand effect, mirrored in this pane (soft, glossy)
-  vec3 mb = vMirB - cameraPosition;
-  float lb = length(mb);
-  float cb = dot(toP, mb / max(lb, 1e-4));
-  // the blob's mirror image: a soft glow of about the blob's own angular size, no rim (a hard-edged disc read
+  // fake reflections: the glowing blob and the active hand effect, mirrored in this pane (soft, glossy). Each is
+  // only evaluated near its mirror image (angle / angular radius < REFL_CUT, tested on the cosine): further out it
+  // is below 1/255, and the glass covers nearly the whole view.
+  // The blob's mirror image: a soft glow of about the blob's own angular size, no rim (a hard-edged disc read
   // as a dark floating object above the blob instead of a reflection)
-  float ab = (uBlobR.x + 0.012) / max(lb, 0.1);
-  float angB = sqrt(max(2.0 * (1.0 - cb), 0.0)) / max(ab, 1e-4);
-  float reflB = exp(-angB * angB * 1.4) * 0.55 + exp(-angB * angB * 0.3) * 0.2;
+  float cb = dot(toP, vRefB.xyz), ab = vRefB.w;
+  float reflB = 0.0;
+  if (cb > 1.0 - ${(0.5 * REFL_CUT_B * REFL_CUT_B).toFixed(4)} * ab * ab) {
+    float angB = sqrt(max(2.0 * (1.0 - cb), 0.0)) / max(ab, 1e-4);
+    reflB = exp(-angB * angB * 1.4) * 0.55 + exp(-angB * angB * 0.3) * 0.2;
+  }
   float reflL = 0.0;
   if (uLightI > 0.001) {                          // uniform branch: free when no hand effect is active
-    vec3 ml = vMirL - cameraPosition;
-    float ll = length(ml);
-    float cl = dot(toP, ml / max(ll, 1e-4));
-    float al = (uBlobR.y + 0.02) / max(ll, 0.1);
-    float angL = sqrt(max(2.0 * (1.0 - cl), 0.0)) / max(al, 1e-4);
-    reflL = ((1.0 - smoothstep(0.4, 1.1, angL)) * 0.7 + exp(-angL * angL * 0.3) * 0.35) * uLightI;
+    float cl = dot(toP, vRefL.xyz), al = vRefL.w;
+    if (cl > 1.0 - ${(0.5 * REFL_CUT_L * REFL_CUT_L).toFixed(4)} * al * al) {
+      float angL = sqrt(max(2.0 * (1.0 - cl), 0.0)) / max(al, 1e-4);
+      reflL = ((1.0 - smoothstep(0.4, 1.1, angL)) * 0.7 + exp(-angL * angL * 0.3) * 0.35) * uLightI;
+    }
   }
   float rk = (${BLOB_REFL.toFixed(3)} + ${BLOB_REFL_F.toFixed(3)} * fr2) * (1.0 - 0.6 * floorFace);
 
@@ -588,6 +475,7 @@ void main() {
 }`;
 
 const RIPPLE_FS = /* glsl */`
+precision mediump float;
 uniform vec3 uRing;
 uniform float uPass;
 varying vec2 vQ;
@@ -613,7 +501,8 @@ void main() {
   // the clink: a tiny four-point glint along the pane's axes, gone in ~0.15 s
   vec2 aq = abs(vQ);
   float gl = max(0.0, 1.0 - t * 6.0);
-  float glint = (exp(-r * r / 0.00006) * 1.4 + (exp(-aq.x * 260.0) * exp(-aq.y * 32.0) + exp(-aq.y * 260.0) * exp(-aq.x * 32.0)) * 0.7) * gl * gl;
+  float rg = r * 129.1;                                         // = r / sqrt(0.00006): r * r would underflow fp16
+  float glint = (exp(-rg * rg) * 1.4 + (exp(-aq.x * 260.0) * exp(-aq.y * 32.0) + exp(-aq.y * 260.0) * exp(-aq.x * 32.0)) * 0.7) * gl * gl;
   float clip = smoothstep(0.0, 0.01, min(vB.x, vB.y));          // never spill past the pane's border
   vec3 c = (uRing * (ring * 1.05 + vec3(echo + inner + bloom)) + mix(uRing, vec3(1.0), 0.65) * ring.g * 0.3) * fade * (0.3 + 0.7 * s)
          + mix(uRing, vec3(1.0), 0.75) * glint * (0.5 + 0.5 * s);
@@ -721,8 +610,10 @@ export class Environment {
     this._pass = { value: 0 };
 
     // ---- sky ----
-    this._baker = new SkyBaker(SKY_TEX_W, SKY_TEX_H, SKY_SEED);
-    this._skyTex = new THREE.DataTexture(this._baker.data, SKY_TEX_W, SKY_TEX_H, THREE.RGBAFormat, THREE.UnsignedByteType);
+    // The texture's data arrives from the bake (worker or main-thread fallback); until then the nebula is faded out.
+    this._baker = null;                    // main-thread fallback bake, if any
+    this._worker = null;
+    this._skyTex = new THREE.DataTexture(null, SKY_TEX_W, SKY_TEX_H, THREE.RGBAFormat, THREE.UnsignedByteType);
     this._skyTex.colorSpace = THREE.NoColorSpace;
     this._skyTex.wrapS = THREE.RepeatWrapping;
     this._skyTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -829,6 +720,10 @@ export class Environment {
     this.box.add(this.ripples);
     this._rNext = 0;
     this._rAliveUntil = -1;
+    // GPU warm-up: the (all dead) ripple batch is drawn for the first few frames so its GL buffers and vertex array
+    // exist before the first orb hits the glass. Counted in real draws.
+    this._warm = WARM_DRAWS;
+    this.ripples.onAfterRender = () => { if (this._warm > 0) this._warm--; };
 
     this.object.add(this.sky, this.floor, this.points, this.box);
 
@@ -838,6 +733,8 @@ export class Environment {
     // smoothed light-pool intensities
     this._pool = new Float32Array(2);
     this._lightI = 0;
+
+    this._startBake();
   }
 
   /* ---------------------------------------------------------------- public API ---- */
@@ -908,9 +805,10 @@ export class Environment {
     this._time.value = this.time;
     const sim = ctx && ctx.sim, hands = ctx && ctx.hands;
 
-    // progressive sky bake, then a single upload and a fade-in
+    // sky: the worker's result arrives as a message (see _startBake); the main-thread fallback bakes a slice per
+    // frame. Then a single upload and a fade-in.
     if (!this.ready) {
-      if (this._baker.step(BAKE_MS)) this._finishSky();
+      if (this._baker && this._baker.step(BAKE_MS)) this._finishSky(this._baker.data);
     } else if (this._neb.value < 1) this._neb.value = Math.min(1, this._neb.value + dt / SKY_FADE_IN);
 
     // theme crossfade
@@ -922,7 +820,7 @@ export class Environment {
       this._writeColors();
     }
 
-    if (!sim) { if (this.time > this._rAliveUntil) this.ripples.visible = false; return; }
+    if (!sim) { this._ripplesVisible(); return; }
 
     // follow the glass box
     const b = sim.box;
@@ -967,16 +865,22 @@ export class Environment {
     }
     this._gu.uLightCol.value.copy(this._c.fx.value);
 
-    if (this.ripples.visible && this.time > this._rAliveUntil) this.ripples.visible = false;
+    this._ripplesVisible();
   }
 
-  /** Finish the sky bake synchronously (tests / screenshots). */
+  /** Finish the sky bake synchronously (tests / screenshots). A pending worker result is dropped. */
   bakeNow() {
-    while (!this.ready) { if (this._baker.step(50)) this._finishSky(); }
+    if (!this.ready) {
+      this._stopWorker();
+      if (!this._baker) this._baker = new SkyBaker(SKY_TEX_W, SKY_TEX_H, SKY_SEED);
+      this._baker.step(Infinity);
+      this._finishSky(this._baker.data);
+    }
     this._neb.value = 1;
   }
 
   dispose() {
+    this._stopWorker();
     this.sky.geometry.dispose(); this.floor.geometry.dispose(); this.points.geometry.dispose();
     this.glass.geometry.dispose(); this.ripples.geometry.dispose();
     this._skyMat.dispose(); this._floorMat.dispose(); this._pointsMat.dispose(); this._glassMat.dispose();
@@ -985,8 +889,51 @@ export class Environment {
 
   /* ---------------------------------------------------------------- internals ---- */
 
-  _finishSky() {
+  /** Ripples draw while one is alive, and during the warm-up (all dead then: degenerate quads, discarded). */
+  _ripplesVisible() {
+    this.ripples.visible = this.time <= this._rAliveUntil || this._warm > 0;
+  }
+
+  /** Bake the sky in a module Worker (sky-bake.js; nothing on the main thread, in XR either). Where no Worker can
+   *  run (blocked, file://, an old browser) it is baked on the main thread instead, BAKE_MS per frame. */
+  _startBake() {
+    if (typeof Worker === 'function') {
+      try {
+        const w = new Worker(new URL('./sky-bake.js', import.meta.url), { type: 'module' });
+        w.onmessage = (e) => this._onBaked(e.data);
+        w.onerror = (e) => { if (e && e.preventDefault) e.preventDefault(); this._bakeOnMainThread(); };
+        w.postMessage({ w: SKY_TEX_W, h: SKY_TEX_H, seed: SKY_SEED });
+        this._worker = w;
+        return;
+      } catch (e) { /* fall through */ }
+    }
+    this._bakeOnMainThread();
+  }
+
+  _bakeOnMainThread() {
+    this._stopWorker();
+    if (!this.ready && !this._baker) this._baker = new SkyBaker(SKY_TEX_W, SKY_TEX_H, SKY_SEED);
+  }
+
+  _stopWorker() {
+    if (!this._worker) return;
+    this._worker.onmessage = this._worker.onerror = null;
+    this._worker.terminate();
+    this._worker = null;
+  }
+
+  _onBaked(msg) {
+    this._stopWorker();
+    if (this.ready) return;                // bakeNow() got there first
+    const d = msg && msg.data;
+    if (d instanceof Uint8Array && d.length === SKY_TEX_W * SKY_TEX_H * 4) this._finishSky(d);
+    else this._bakeOnMainThread();
+  }
+
+  _finishSky(data) {
     this.ready = true;
+    this._baker = null;
+    this._skyTex.image.data = data;
     this._skyTex.needsUpdate = true;     // one upload (+ mipmaps)
   }
 

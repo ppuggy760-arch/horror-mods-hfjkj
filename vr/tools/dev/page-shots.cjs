@@ -111,8 +111,9 @@ async function check(page) {
     ok('busy cleared', !$('#btn-vr').hasAttribute('aria-busy'));
     window.__dom.toast('Hello');
     ok('toast', $('#toast').classList.contains('show') && $('#toast').textContent === 'Hello');
-    // layout: no horizontal overflow, buttons >= 44 px
-    const small = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && (b.getBoundingClientRect().height < 44)).map((b) => b.id || b.className);
+    // layout: no horizontal overflow, buttons >= 44 px (only visible ones: the hidden BOOM button is scaled down)
+    const small = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && getComputedStyle(b).visibility !== 'hidden'
+      && (b.getBoundingClientRect().height < 44)).map((b) => b.id || b.className);
     ok('touch targets >= 44 px', !small.length, small.join(','));
     return r;
   });

@@ -17,6 +17,10 @@ people and fight them with a sword. And a **Level Maker** to build, save and sha
 
 It runs in any modern browser, on phones and computers. Nothing to install.
 
+> **Also in this repository: ORBHOLE**, a hand-tracked VR game for Meta Quest. 300 glowing orbs float in zero
+> gravity inside a glass box: close your hand to pull them in like a black hole, snap it open to blow them
+> everywhere. Play it at https://ppuggy760-arch.github.io/horror-mods-hfjkj/vr/ (it lives in [`vr/`](vr/)).
+
 ## Play
 
 Go to https://ppuggy760-arch.github.io/horror-mods-hfjkj/ on a phone or computer. On a phone you can add it to

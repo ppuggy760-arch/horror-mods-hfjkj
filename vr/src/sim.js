@@ -61,7 +61,7 @@ const HOME_K = 6.0;              // spring 1/s²
 const HOME_C = 2.5;              // damping 1/s
 const HOME_VMAX = 1.0;           // m/s cap of the return float
 const HOME_AMAX = 1.8;           // m/s² cap
-const HOME_IDLE0 = 3.5, HOME_IDLE1 = 6.0;   // idle gate (s): drift first, then float home
+const HOME_IDLE0 = 2.5, HOME_IDLE1 = 4.5;   // idle gate (s): drift first, then float home (blob back ~7-8 s after a blast)
 const HOME_STAGGER = 1.2;        // s: per-orb extra drift time (by seed), so they leave for home one by one
 const HOME_SWIRL_V = 0.38;       // m/s tangential swirl around the vertical axis while returning
 const HOME_SWIRL_R0 = 0.12, HOME_SWIRL_R1 = 0.55;
@@ -135,7 +135,7 @@ const GHOST_APPROACH = 0.05;     // m/s: ... (a ghost stays a ghost while its ha
 
 /* ---- sculpt ---- */
 const SCULPT_FAT = 0.004;        // fatter hand colliders for nicer pushing
-const GRIP_OFF = 0.035, GRAB_R = 0.075;   // SPEC says 0.065; the hand itself fills much of that sphere
+const GRIP_OFF = 0.035, GRAB_R = 0.075;   // the original design said 0.065; the hand itself fills much of that sphere
 // The closing fingers push clay out of the GRAB_R sphere before the fist registers, so a fist also takes the orbs
 // it is touching (within GRAB_TOUCH_PAD of a hand collider) up to GRAB_TOUCH_R from the grip, at most GRAB_MAX.
 const GRAB_TOUCH_R = 0.1, GRAB_TOUCH_PAD = 0.008, GRAB_MAX = 90;
@@ -197,9 +197,11 @@ function makeHand() {
     pinch: false,
     // palm frame
     px: 0, py: 0, pz: 0, nx: 0, ny: -1, nz: 0, vx: 0, vy: 0, vz: 0,
-    // core: previous frame (c0), this frame (c1), this substep (cs); velocity (vc), feedforward delta (ff)
+    // core: previous frame (c0), this frame (c1), this substep (cs); velocity (vc), feedforward delta (ff).
+    // vc is the hand's REAL velocity (m/s of wall-clock time: what a throw or a blast inherits); vs is the same
+    // motion per second of SIM time (vc / timeScale: what a held ball follows so it never lags in a hit-stop)
     c0x: 0, c0y: 0, c0z: 0, c1x: 0, c1y: 0, c1z: 0, csx: 0, csy: 0, csz: 0,
-    vcx: 0, vcy: 0, vcz: 0, vax: 0, vay: 0, vaz: 0, ffx: 0, ffy: 0, ffz: 0, fsx: 0, fsy: 0, fsz: 0,
+    vcx: 0, vcy: 0, vcz: 0, vsx: 0, vsy: 0, vsz: 0, vax: 0, vay: 0, vaz: 0, ffx: 0, ffy: 0, ffz: 0, fsx: 0, fsy: 0, fsz: 0,
     hadPrev: false,
     ballR: 0.004, Rc: 0.039, held: 0, capt: 0, flux: 0,
     pull: false,        // black-hole / vacuum suction active this frame
@@ -253,7 +255,8 @@ export class OrbSim {
     this.blobRadius = 0;
     this.stepMs = 0;
     this.events = [];
-    this.time = 0;
+    this.time = 0;                  // s of sim time (slowed by main.js' hit-stop)
+    this.realTime = 0;              // s of real time (step()'s realDt): the two-hand snap window runs on it
 
     // internal per-orb data
     this._ox = F(); this._oy = F(); this._oz = F();      // position before predict
@@ -298,6 +301,7 @@ export class OrbSim {
     this._pendingReform = false;
     this._reforming = 0;
     this._dt = 1 / 72;
+    this._kin = 1;                  // real dt / sim dt of this frame (1 / timeScale): hand velocity -> sim-frame velocity
 
     // event candidate buffers (strongest kept) and pools
     this._clk = new Float32Array(EV_CLICK * 4); this._clkN = 0;
@@ -418,16 +422,24 @@ export class OrbSim {
     this._pendingReform = true;
   }
 
-  step(dt, input) {
+  /** dt = sim time to advance (main.js passes frame dt × hit-stop time scale); realDt = the real frame time
+   *  (optional, defaults to dt). Hand velocities are measured over realDt, so a throw or a blast during a hit-stop
+   *  inherits the hand's real speed, while held / grabbed orbs follow the hand's per-step displacement. */
+  step(dt, input, realDt) {
     const t0 = now();
     this._beginEvents();
     dt = fin(dt, 0);
     if (dt <= TIME_EPS) { this.stepMs = now() - t0; return; }
     if (dt > MAX_DT) dt = MAX_DT;
+    // real time: never less than the sim time; long hitches are already clamped by the caller (main.js DT_MAX)
+    let rdt = realDt === undefined ? dt : fin(realDt, dt);
+    if (rdt < dt) rdt = dt; else if (rdt > 0.25) rdt = 0.25;
     this._dt = dt;
+    this._kin = rdt / dt;
     this.time += dt;
+    this.realTime += rdt;
     this._readHead(input);
-    this._frameHands(dt, input);
+    this._frameHands(dt, input, rdt);
     const S = SUBSTEPS, h = dt / S;
     for (let s = 0; s < S; s++) this._substep(h, s, S, dt);
     this._post(dt);
@@ -518,9 +530,9 @@ export class OrbSim {
     } else this._hasHead = false;
   }
 
-  _frameHands(dt, input) {
+  _frameHands(dt, input, rdt = dt) {
     const hands = input && input.hands;
-    const m = this._m, R = this.r;
+    const m = this._m, R = this.r, kin = this._kin;
     for (let k = 0; k < 2; k++) {
       const H = this._hand[k];
       const hs = hands ? hands[k] : null;
@@ -573,7 +585,8 @@ export class OrbSim {
       const cx = H.px + H.nx * off, cy = H.py + H.ny * off, cz = H.pz + H.nz * off;
       if (present && H.hadPrev) {
         H.c0x = H.c1x; H.c0y = H.c1y; H.c0z = H.c1z;
-        let vx = (cx - H.c0x) / dt, vy = (cy - H.c0y) / dt, vz = (cz - H.c0z) / dt;
+        // real m/s (measured over the real frame time, not the hit-stop's slowed one)
+        let vx = (cx - H.c0x) / rdt, vy = (cy - H.c0y) / rdt, vz = (cz - H.c0z) / rdt;
         const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
         if (sp > CORE_VMAX) { const f = CORE_VMAX / sp; vx *= f; vy *= f; vz *= f; }
         H.vcx += (vx - H.vcx) * CORE_VEL_SMOOTH; H.vcy += (vy - H.vcy) * CORE_VEL_SMOOTH; H.vcz += (vz - H.vcz) * CORE_VEL_SMOOTH;
@@ -582,12 +595,14 @@ export class OrbSim {
         H.vcx = H.vcy = H.vcz = 0; H.vax = H.vay = H.vaz = 0;
       }
       if (present) { H.c1x = cx; H.c1y = cy; H.c1z = cz; }
-      // feedforward: the change of core velocity since last frame goes straight into the held ball
-      H.ffx = (H.vcx - H.vax) * FEEDFORWARD; H.ffy = (H.vcy - H.vay) * FEEDFORWARD; H.ffz = (H.vcz - H.vaz) * FEEDFORWARD;
-      H.vax = H.vcx; H.vay = H.vcy; H.vaz = H.vcz;
+      // the same motion per second of sim time: the carrier of the held ball (equal to vc outside a hit-stop)
+      H.vsx = H.vcx * kin; H.vsy = H.vcy * kin; H.vsz = H.vcz * kin;
+      // feedforward: the change of carrier velocity since last frame goes straight into the held ball
+      H.ffx = (H.vsx - H.vax) * FEEDFORWARD; H.ffy = (H.vsy - H.vay) * FEEDFORWARD; H.ffz = (H.vsz - H.vaz) * FEEDFORWARD;
+      H.vax = H.vsx; H.vay = H.vsy; H.vaz = H.vsz;
 
       // sculpt frames: grip, pinch point, rotation + angular velocity
-      if (present) this._handFrame(H, hs, dt);
+      if (present) this._handFrame(H, hs, rdt);
 
       // colliders: active when tracked; a pulling hand (black-hole core / vacuum nozzle) is energy, not a wall
       H.pull = hold && H.s > 0.001 && (m === M_BH || m === M_VAC) && this._reforming === 0;
@@ -672,6 +687,7 @@ export class OrbSim {
     return best < 1e9 ? Math.sqrt(best) : 0;
   }
 
+  /** dt here is the REAL frame time: grip / pinch velocities and the angular velocity come out in real units. */
   _handFrame(H, hs, dt) {
     // grip point (sculpt fist) and its velocity
     const gx = H.px + H.nx * GRIP_OFF, gy = H.py + H.ny * GRIP_OFF, gz = H.pz + H.nz * GRIP_OFF;
@@ -722,17 +738,20 @@ export class OrbSim {
   /** Black hole: the hold ended without a snap. Held orbs keep their velocity (≈ hand velocity): a throw. */
   _release(k, lostTracking, quiet = false) {
     const n = this.n, st = this.state, ow = this.owner;
+    const H = this._hand[k];
+    // held orbs ride the sim-frame carrier vs; a throw keeps the REAL hand velocity vc (they differ in a hit-stop)
+    const cx = H.vcx - H.vsx, cy = H.vcy - H.vsy, cz = H.vcz - H.vsz;
     let count = 0;
     for (let i = 0; i < n; i++) {
       if (st[i] !== HELD || ow[i] !== k) continue;
       st[i] = FREE; ow[i] = NONE;
+      this.vx[i] += cx; this.vy[i] += cy; this.vz[i] += cz;
       this._relHand[i] = k; this._relTime[i] = this.time; this._idle[i] = 0; this._ghost[i] = 1;
       if (lostTracking) { this.vx[i] *= 0.5; this.vy[i] *= 0.5; this.vz[i] *= 0.5; }
       count++;
     }
     this.held[k] = 0;
     if (count > 0 && !quiet) {
-      const H = this._hand[k];
       const e = this._ev('release');
       if (e) { e.hand = k; e.x = H.c1x; e.y = H.c1y; e.z = H.c1z; e.count = count; }
     }
@@ -741,8 +760,9 @@ export class OrbSim {
 
   _explode(k, power) {
     const H = this._hand[k], other = this._hand[1 - k];
-    if (this.time - other.lastSnap < TWO_HAND_WIN) power *= TWO_HAND_MUL;
-    H.lastSnap = this.time;
+    // (on the real clock: the first snap's hit-stop must not stretch the two-hand window)
+    if (this.realTime - other.lastSnap < TWO_HAND_WIN) power *= TWO_HAND_MUL;
+    H.lastSnap = this.realTime;
     power = clamp(power, 0, POWER_MAX);
     const n = this.n, st = this.state, ow = this.owner, act = this._act;
     const { px, py, pz, vx, vy, vz, glow, _idle, _relHand, _relTime } = this;
@@ -1000,6 +1020,7 @@ export class OrbSim {
     const anyPull = H0.pull || H1.pull;
     const hasHead = this._hasHead, hx = this._hx, hy = this._hy, hz = this._hz;
     const aMaxH = HOME_AMAX * h;
+    const kin = this._kin;
     for (let i = 0; i < n; i++) {
       const s = st[i];
       _wall[i] = 0; _tH[i] = 0; _tvn[i] = 0; this._tvm[i] = 0;
@@ -1148,9 +1169,11 @@ export class OrbSim {
         if (!H.hold || d > H.Rc + BH_KNOCK_PAD) {
           st[i] = FREE; ow[i] = NONE; _invm[i] = 1;
           this._relHand[i] = k; this._relTime[i] = this.time; _idle[i] = 0;
+          ux += H.vcx - H.vsx; uy += H.vcy - H.vsy; uz += H.vcz - H.vsz;   // knocked out: real carrier (see _release)
         } else {
+          // carried kinematically on the sim-frame carrier vs: the ball keeps up with the hand in a hit-stop
           ux += H.fsx; uy += H.fsy; uz += H.fsz;
-          let wx = ux - H.vcx, wy = uy - H.vcy, wz = uz - H.vcz;
+          let wx = ux - H.vsx, wy = uy - H.vsy, wz = uz - H.vsz;
           const sH = H.s, kPack = PACK_K0 + PACK_K1 * sH;
           let inward = kPack * Math.max(0, d - PACK_SURF * H.ballR) + PACK_INNER * d;
           if (inward > PACK_VMAX) inward = PACK_VMAX;
@@ -1159,11 +1182,12 @@ export class OrbSim {
           const sp = SPIN * (0.6 + 0.4 * sH);
           tx += sp * (H.ny * ez - H.nz * ey); ty += sp * (H.nz * ex - H.nx * ez); tz += sp * (H.nx * ey - H.ny * ex);
           wx += (tx - wx) * fHeld; wy += (ty - wy) * fHeld; wz += (tz - wz) * fHeld;
-          ux = H.vcx + wx; uy = H.vcy + wy; uz = H.vcz + wz;
+          ux = H.vsx + wx; uy = H.vsy + wy; uz = H.vsz + wz;
           _idle[i] = 0;
         }
       } else if (s === GRABBED) {
         // ---- sculpt chunk: follow the hand frame (translation + rotation), or the pinch point ----
+        // (hand velocities are real; × kin = per sim-second, so the chunk keeps up with the hand in a hit-stop)
         const k = ow[i], H = k === 0 ? H0 : H1;
         _invm[i] = INVM_GRAB; this._rad[i] = R;
         let tx, ty, tz, tvx, tvy, tvz;
@@ -1173,10 +1197,10 @@ export class OrbSim {
           const ry = M[3] * ox + M[4] * oy + M[5] * oz;
           const rz = M[6] * ox + M[7] * oy + M[8] * oz;
           tx = H.gsx + rx; ty = H.gsy + ry; tz = H.gsz + rz;
-          tvx = H.gvx + H.wy * rz - H.wz * ry; tvy = H.gvy + H.wz * rx - H.wx * rz; tvz = H.gvz + H.wx * ry - H.wy * rx;
+          tvx = (H.gvx + H.wy * rz - H.wz * ry) * kin; tvy = (H.gvy + H.wz * rx - H.wx * rz) * kin; tvz = (H.gvz + H.wx * ry - H.wy * rx) * kin;
         } else {
           tx = H.qsx + this._gx[i]; ty = H.qsy + this._gy[i]; tz = H.qsz + this._gz[i];
-          tvx = H.qvx; tvy = H.qvy; tvz = H.qvz;
+          tvx = H.qvx * kin; tvy = H.qvy * kin; tvz = H.qvz * kin;
         }
         const wx = tvx + (tx - x) * GRAB_KPOS, wy = tvy + (ty - y) * GRAB_KPOS, wz = tvz + (tz - z) * GRAB_KPOS;
         ux += (wx - ux) * fGrab; uy += (wy - uy) * fGrab; uz += (wz - uz) * fGrab;

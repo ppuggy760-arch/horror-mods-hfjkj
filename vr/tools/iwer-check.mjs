@@ -193,12 +193,15 @@ export async function runIwer({ browser, port, ok, shots = false, outDir = path.
       inputs: Array.from(s.inputSources).map((i) => ({ h: i.handedness, joints: i.hand ? i.hand.size : 0 })),
       head: { ...O.head }, anchor: { ...O.sim.anchor }, yaw: O.sim.box.yaw, dt: O.stats.dt, reads: { ...R },
       hands: [X.state(0), X.state(1)],
+      hint: O.xr.hintKey ? O.hud._hint.text : '', tut: O.xr.tut, rate: s.frameRate, target: O.xr.gov.target,
     };
   });
   ok('iwer: Enter VR starts an immersive-vr session; three.js presents; the page and mouse hand step aside',
     s0.presenting && s0.view === 'xr' && !s0.desktop && s0.blend === 'opaque', `blend ${s0.blend}, dt ${(s0.dt * 1000).toFixed(1)} ms`);
   ok('iwer: session has local-floor + hand-tracking', s0.features.includes('local-floor') && s0.features.includes('hand-tracking'), s0.features.join(', '));
   ok('iwer: two tracked hands with 25 joints each', s0.inputs.length === 2 && s0.inputs.every((i) => i.joints === 25), JSON.stringify(s0.inputs));
+  ok('iwer: a first session opens the Black Hole tutorial; a Quest 3 asks for 90 Hz', /fist/i.test(s0.hint) && s0.tut === 'fist' && s0.target === 90,
+    `hint "${s0.hint}", step ${s0.tut}, target ${s0.target} Hz, session ${s0.rate} Hz`);
   // anchor from the first real viewer pose (local-floor == IWER's global space: floor at y = 0)
   const hd = Math.hypot(s0.head.x - HEAD.x, s0.head.y - HEAD.y, s0.head.z - HEAD.z);
   const exp = { x: HEAD.x - Math.sin(HEAD.yaw) * 0.45, y: HEAD.y - 0.3, z: HEAD.z - Math.cos(HEAD.yaw) * 0.45 };
@@ -310,6 +313,8 @@ export async function runIwer({ browser, port, ok, shots = false, outDir = path.
   await run(1.5);
   const after = await ev(() => ({ maxOut: X.maxOut, nan: X.nan, wall: X.tally.wall || 0 }));
   ok('iwer: after the blast every orb stays inside the glass box', after.maxOut === 0 && !after.nan && after.wall > 10, `${after.wall} wall hits, max outside ${after.maxOut}`);
+  const tut = await ev(() => ({ tut: __ORB.xr.tut, saved: JSON.parse(localStorage.getItem('orbhole.settings.v1') || '{}').tutorialDone }));
+  ok('iwer: the first real snap completes the tutorial core (tutorialDone saved)', tut.saved === true && (tut.tut === 'after' || tut.tut === 'again'), JSON.stringify(tut));
 
   // ---- the wrist button and the menu, poked by the real index fingertip ----
   await ev(() => { __ORB.sim.reset(false); X.pose(0, 'flat'); X.pose(1, 'point'); X.reset(); });
@@ -325,7 +330,7 @@ export async function runIwer({ browser, port, ok, shots = false, outDir = path.
     X.pin(1, X.v(at.x + rt.x * 0.25, at.y - 0.1, at.z + rt.z * 0.25), X.v(0, -1, 0), fl);
     return { at, n };
   });
-  // (the "tap the button on your wrist" hint normally appears 10 s into the session: bring it forward)
+  // (the wrist-button hint normally appears 45 s into the session, or 1.5 s after the 2nd blast: bring it forward)
   await ev(() => { const x = __ORB.xr; if (x.menuHintT > 0.05) x.menuHintT = 0.05; });
   await run(0.5);
   const wb = await ev(() => ({ ...__ORB.menu.wrist, open: __ORB.menu.isOpen, hintOn: __ORB.xr.menuHintOn > 0, hint: __ORB.hud._hint.text }));
@@ -388,6 +393,10 @@ export async function runIwer({ browser, port, ok, shots = false, outDir = path.
   ok('iwer: vacuum: the real fist swallows orbs', vac.consume > 40 && vac.score > 40, JSON.stringify(vac));
   await ev(() => { X.blend(1, 'open', 10); __ORB.setMode('blackhole'); __ORB.setTheme('nebula'); });
   await drain(0.5);
+
+  // the quality governor measures the fixed 60 Hz test clock as the real refresh (not IWER's nominal 90 Hz): idle
+  const gv = await ev(() => { const g = __ORB.xr.gov; return { tier: g.tier, missed: g.missed, frames: g.frames, baseMs: +(g.baseline * 1000).toFixed(1), fov: g.fov }; });
+  ok('iwer: the XR quality governor stays idle on a steady clock (tier 0, no missed frames)', gv.tier === 0 && gv.missed === 0 && gv.frames > 100 && gv.fov === 0.6, JSON.stringify(gv));
 
   // ---- Exit VR from the menu: the real session ends ----
   await ev(() => { __ORB.menu.open(); __ORB.menu.press('exit'); });

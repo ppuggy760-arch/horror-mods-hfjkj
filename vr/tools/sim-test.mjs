@@ -1,6 +1,6 @@
 // Node test of src/sim.js — run with `node tools/sim-test.mjs` (exits non-zero on failure).
-// Builds synthetic HandState objects (same shape as the SPEC, ~54 collider spheres per hand) driven by a
-// simplified copy of the SPEC gesture rules, then measures every behaviour and prints the numbers.
+// Builds synthetic HandState objects (same shape as hands.js makes, ~54 collider spheres per hand) driven by a
+// simplified copy of the gesture rules (hold / snap / pinch), then measures every behaviour and prints the numbers.
 
 import { OrbSim, ORB } from '../src/sim.js';
 import { N, R, MAX_COLLIDERS, SUBSTEPS, BOX_H } from '../src/config.js';
@@ -170,7 +170,7 @@ class FakeHand {
     hs.pinchPos.x = (J[12] + J[27]) / 2; hs.pinchPos.y = (J[13] + J[28]) / 2; hs.pinchPos.z = (J[14] + J[29]) / 2;
     if (hs.pinch && !wasPinch) hs.events.push({ type: 'pinchStart' });
     if (!hs.pinch && wasPinch) hs.events.push({ type: 'pinchEnd' });
-    // ---- gestures (simplified SPEC rules) ----
+    // ---- gestures (simplified hands.js rules) ----
     const open = 1 - this.curl;
     const rate = (open - this.prevOpen) / dt;
     this.prevOpen = open;
@@ -216,12 +216,13 @@ class World {
     this.evCounts = {}; this.evLog = [];
     this.minHead = Infinity; this.outside = 0; this.nan = 0; this.maxSpeed = 0;
     this.track = true; this.onFrame = null; this.t = 0;
+    this.timeScale = 1;     // < 1: a hit-stop like main.js' (sim advances DT × timeScale, hands move in real DT)
   }
   frames(n, fn) {
     for (let f = 0; f < n; f++) {
       if (fn) fn(f, this.t);
       this.L.frame(DT); this.Rh.frame(DT);
-      this.sim.step(DT, this.input);
+      this.sim.step(DT * this.timeScale, this.input, DT);
       this.t += DT;
       for (const e of this.sim.events) {
         this.evCounts[e.type] = (this.evCounts[e.type] || 0) + 1;
@@ -498,6 +499,45 @@ function main() {
     check('thrown ball reaches the glass', (w2.evCounts.wall || 0) > 0, `${w2.evCounts.wall || 0} wall events`);
     check('no NaN, inside box', w.nan === 0 && w2.nan === 0 && w2.outside === 0, `nan ${w.nan + w2.nan}, outside ${w2.outside}`);
     void s;
+  }
+
+  /* (4b) a throw during a hit-stop: the sim runs at 0.3× while the hand moves in real time */
+  section('4b. throw during a hit-stop');
+  {
+    // same throw as above (release while moving), once at normal speed and once with the sim slowed to 0.3×
+    // (another hand's big blast): the ball must follow the hand while slowed and leave at the hand's REAL speed
+    const VY = 1.0;
+    const run = (ts) => {
+      const w = new World(); const A = w.sim.anchor, s = w.sim;
+      captureBall(w, [A.x + 0.45, A.y, A.z], [-1, 0, 0], [0, 0, -1], 2.0);
+      w.seconds(0.4);
+      const H = w.Rh, st = H.palm.slice();
+      let rel = null, maxErr = 0, t = 0;
+      w.timeScale = ts;
+      w.onFrame = (ww) => {
+        if (rel) return;
+        if (ww.sim.events.some(e => e.type === 'release')) {
+          let vx = 0, vy = 0, vz = 0, c = 0;
+          for (let i = 0; i < s.n; i++) if (s.state[i] === ORB.FREE && s._relHand[i] === 1) { vx += s.vx[i]; vy += s.vy[i]; vz += s.vz[i]; c++; }
+          rel = { x: vx / c, y: vy / c, z: vz / c, c };
+        } else if (s.held[1] > 0) {
+          const c = ww.centroidOf(i => s.state[i] === ORB.HELD && s.owner[i] === 1), core = s.core[1];
+          maxErr = Math.max(maxErr, len(c.x - core.x, c.y - core.y, c.z - core.z));
+        }
+      };
+      w.seconds(0.9, (f) => {
+        t = (f + 1) * DT;
+        H.palm = [st[0], st[1] + VY * t, st[2]];
+        if (f === 20) { H.curlTarget = 0; H.curlSpeed = 1.5; }   // slow opening: a release, not a snap
+      });
+      return { rel, maxErr, nan: w.nan, outside: w.outside };
+    };
+    const a = run(1), b = run(0.3);
+    const ok = a.rel && b.rel && Math.abs(b.rel.y - VY) < 0.3 && Math.abs(b.rel.y - a.rel.y) < 0.25;
+    check('release during a hit-stop (0.3×): orbs leave at ≈ the hand\'s real speed', !!ok,
+      a.rel && b.rel ? `mean orb vy ${f3(b.rel.y)} m/s slowed vs ${f3(a.rel.y)} m/s normal (hand ${VY} m/s; was ~3.3× before)` : 'no release');
+    check('held ball keeps up with the hand during the slow-mo', b.maxErr < 0.06, `max centroid error ${mm(b.maxErr)} (normal speed ${mm(a.maxErr)})`);
+    check('no NaN, inside box', a.nan + b.nan === 0 && a.outside + b.outside === 0, `nan ${a.nan + b.nan}, outside ${a.outside + b.outside}`);
   }
 
   /* (5) snap -> explosion; (6) reform; (7) walls */

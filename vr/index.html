@@ -11,25 +11,33 @@
 <meta name="apple-mobile-web-app-title" content="ORBHOLE">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- link previews need absolute URLs: update og:url, og:image and twitter:image if the site moves -->
+<link rel="canonical" href="https://ppuggy760-arch.github.io/horror-mods-hfjkj/vr/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ORBHOLE">
+<meta property="og:url" content="https://ppuggy760-arch.github.io/horror-mods-hfjkj/vr/">
 <meta property="og:title" content="ORBHOLE — your hand is a black hole">
 <meta property="og:description" content="300 glowing orbs float in zero gravity. Close your hand to pull them in, snap it open to blow them everywhere. Hand-tracked VR for Meta Quest, right in the browser.">
-<meta property="og:image" content="assets/icon-512.png">
-<meta property="og:image:width" content="512">
-<meta property="og:image:height" content="512">
-<meta property="og:image:alt" content="The ORBHOLE mark: a glowing black hole with orbs falling in">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://ppuggy760-arch.github.io/horror-mods-hfjkj/vr/assets/social.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A ball of glowing orbs exploding out of a glass hand in a starry glass box, with the ORBHOLE title">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="ORBHOLE — your hand is a black hole">
 <meta name="twitter:description" content="Hand-tracked zero-gravity orbs for Meta Quest. Pull, carry, explode. Plays in the browser.">
-<meta name="twitter:image" content="assets/icon-512.png">
+<meta name="twitter:image" content="https://ppuggy760-arch.github.io/horror-mods-hfjkj/vr/assets/social.jpg">
+<meta name="twitter:image:alt" content="A ball of glowing orbs exploding out of a glass hand in a starry glass box, with the ORBHOLE title">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="icon" href="assets/icon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@500;700;800&display=swap">
+<!-- web fonts without blocking the first paint or the game module (a stalled request must not hold the page);
+     text.js redraws the VR UI canvases when the faces arrive -->
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@500;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@500;700;800&display=swap"></noscript>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <link rel="modulepreload" href="vendor/three.module.min.js">
 <style>
@@ -383,6 +391,24 @@ html.touch .pop .mouse-only, html:not(.touch) .pop .touch-first { display: none;
 }
 #toast.show { opacity: 1; transform: none; }
 
+/* touch: BOOM (snap) in the thumb zone, above the dock and the coach line; shown by desktop.js while a finger holds */
+.boom {
+  position: absolute; right: var(--pad-r); bottom: calc(var(--pad-b) + 150px); z-index: 1;
+  display: grid; place-items: center; width: 64px; height: 64px; padding: 0; border-radius: 50%; cursor: pointer;
+  font: 800 12.5px/1 var(--font-display); letter-spacing: 0.06em; color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: radial-gradient(circle at 50% 38%, rgba(var(--accent-2-rgb), 0.95), rgba(var(--accent-2-rgb), 0.55) 100%);
+  background: radial-gradient(circle at 50% 38%, rgba(var(--accent-2-rgb), 0.95), color-mix(in srgb, var(--accent-2) 55%, #10051a) 100%);
+  box-shadow: 0 10px 30px -8px rgba(var(--accent-2-rgb), 0.9), 0 0 0 6px rgba(var(--accent-2-rgb), 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  opacity: 0; visibility: hidden; transform: scale(0.6); pointer-events: auto;
+  transition: opacity 0.18s var(--ease), transform 0.3s var(--spring), visibility 0s linear 0.18s;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.boom.show { opacity: 1; visibility: visible; transform: none; transition: opacity 0.18s var(--ease), transform 0.3s var(--spring), visibility 0s; }
+.boom:active { transform: scale(0.9); transition-duration: 0.06s; }
+#toolbar.is-hidden .boom, html.in-xr .boom { opacity: 0; visibility: hidden; }
+
 @media (max-width: 759px) {
   .bar-bottom { width: auto; left: var(--pad-l); right: var(--pad-r); max-width: 420px; }
   .bar-bottom .sep { display: none; }
@@ -395,6 +421,7 @@ html.touch .pop .mouse-only, html:not(.touch) .pop .touch-first { display: none;
   .tb-btn.toggle .pill { display: none; }
   .tb-btn.toggle[aria-pressed="false"] svg { opacity: 0.45; }
   #coach { bottom: calc(var(--pad-b) + 136px); border-radius: 18px; font-size: 13.5px; }
+  .boom { bottom: calc(var(--pad-b) + 216px); }
   .pop { top: calc(var(--pad-t) + 62px); right: var(--pad-r); }
 }
 @media (max-width: 380px) {
@@ -503,7 +530,7 @@ html.in-xr .landing, html.in-xr #toolbar, html.in-xr .pop, html.in-xr #coach { v
         <li><span>Turn on hand tracking: <b>Settings → Movement tracking → Hand tracking</b>.</span></li>
         <li><span><b>Put the controllers down</b> — your hands are the controllers.</span></li>
         <li><span><b>Close your hand</b> to pull the orbs in, <b>snap it wide open</b> to explode.</span></li>
-        <li><span>Menu: look at the <b>back of your left wrist</b> and tap the glowing button with your other index finger.</span></li>
+        <li><span>Menu: look at the <b>back of your left wrist</b> and tap the glowing button with your other index finger. With controllers, press <b>X / Y</b> or <b>A / B</b>.</span></li>
       </ol>
     </details>
   </section>
@@ -546,6 +573,7 @@ html.in-xr .landing, html.in-xr #toolbar, html.in-xr .pop, html.in-xr #coach { v
     <span class="sep" aria-hidden="true"></span>
     <div id="theme-swatches" class="themes" role="radiogroup" aria-label="Colour theme"></div>
   </div>
+  <button id="btn-boom" class="boom" type="button" tabindex="-1" aria-label="Explode">BOOM</button>
 </div>
 
 <section id="help" class="pop glass" role="dialog" aria-modal="false" aria-labelledby="help-title" hidden>
@@ -565,8 +593,8 @@ html.in-xr .landing, html.in-xr #toolbar, html.in-xr .pop, html.in-xr #coach { v
   <div>
     <h3>Touch</h3>
     <dl>
-      <dt>One finger</dt><dd>Closed hand that follows your finger</dd>
-      <dt>2nd-finger tap</dt><dd>Explode (or double-tap)</dd>
+      <dt>One finger</dt><dd>Closed hand, just above your finger</dd>
+      <dt>BOOM</dt><dd>Explode (or tap a 2nd finger, or double-tap)</dd>
       <dt>Two fingers</dt><dd>Drag to look around · pinch to zoom</dd>
     </dl>
   </div>
@@ -575,7 +603,7 @@ html.in-xr .landing, html.in-xr #toolbar, html.in-xr .pop, html.in-xr #coach { v
     <p class="keys"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> mode · <kbd>T</kbd> theme · <kbd>R</kbd> reform · <kbd>A</kbd> auto-reform · <kbd>M</kbd> sound · <kbd>C</kbd> recenter view · <kbd>F</kbd> stats · <kbd>H</kbd> help</p>
   </div>
   <h3>In VR</h3>
-  <p class="note">Close your hand to pull, snap it open to explode. Tap the glowing button on the back of your left wrist for the menu.</p>
+  <p class="note">Close your hand to pull, snap it open to explode. Tap the glowing button on the back of your left wrist for the menu (with controllers: X / Y or A / B).</p>
 </section>
 
 <div id="coach" aria-live="polite"></div>

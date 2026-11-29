@@ -1,7 +1,8 @@
 // Node test of src/hands.js: `node tools/hands-test.mjs` (exit code 1 on any failure).
-// Covers the hand frame (normal / forward / quat), openness, hold hysteresis, strength, snap vs release,
-// pointing, pinch, jitter and dropout robustness, tracking loss, the mock WebXR paths (fillPoses and
-// getJointPose), the controller fallback, colliders, velocity estimation and degenerate input.
+// Covers the hand frame (normal / forward / quat), openness, hold hysteresis, strength, snap vs release (fist and
+// claw), tracking glitches (no snap / release on a few frames), pointing, pinch, jitter and dropout robustness,
+// tracking loss (longer grace mid-hold), the mock WebXR paths (fillPoses and getJointPose), the hold-start gate
+// from the viewer pose, the controller fallback (+ menu buttons), colliders, velocity estimation and degenerate input.
 
 import { HandTracker, makeHandPose, makeHandState, poseOpenness, handFrameQuat, HAND_TUNING } from '../src/hands.js';
 import { JOINT_NAMES, MAX_COLLIDERS } from '../src/config.js';
@@ -156,23 +157,23 @@ console.log('ORBHOLE hands.js test\n');
   }
 }
 
-// ---- 3. Hold hysteresis -------------------------------------------------------------------------
+// ---- 3. Hold hysteresis (on below HOLD_ON 0.66, off above HOLD_OFF 0.76) ------------------------------
 {
-  const c56 = curlFor(0.56), c44 = curlFor(0.44), c58 = curlFor(0.58), c70 = curlFor(0.70);
+  const c72 = curlFor(0.72), c60 = curlFor(0.60), c74 = curlFor(0.74), c84 = curlFor(0.84);
   const tr = new HandTracker();
   const ramp = (from, to, T) => (t) => ({ curl: from + (to - from) * Math.min(1, t / T) });
   run(tr, 1, () => ({ curl: 0 }), 0.3);
-  const e1 = run(tr, 1, ramp(0, c56, 0.5), 0.8);
+  const e1 = run(tr, 1, ramp(0, c72, 0.5), 0.8);
   const h1 = tr.hands[1].hold;
-  const e2 = run(tr, 1, ramp(c56, c44, 0.3), 0.5);
+  const e2 = run(tr, 1, ramp(c72, c60, 0.3), 0.5);
   const h2 = tr.hands[1].hold;
-  const e3 = run(tr, 1, ramp(c44, c58, 0.4), 0.6);
+  const e3 = run(tr, 1, ramp(c60, c74, 0.4), 0.6);
   const h3 = tr.hands[1].hold;
-  const e4 = run(tr, 1, ramp(c58, c70, 0.4), 0.6);
+  const e4 = run(tr, 1, ramp(c74, c84, 0.4), 0.6);
   const h4 = tr.hands[1].hold;
-  const e5 = run(tr, 1, ramp(c70, c56, 0.4), 0.6);
+  const e5 = run(tr, 1, ramp(c84, c72, 0.4), 0.6);
   const h5 = tr.hands[1].hold;
-  check('hold hysteresis: 0.56 off -> 0.44 on -> 0.58 still on -> 0.70 off (release) -> 0.56 still off',
+  check('hold hysteresis: 0.72 off -> 0.60 (claw) on -> 0.74 still on -> 0.84 off (release) -> 0.72 still off',
     !h1 && h2 && h3 && !h4 && !h5 && count(e1, 'close') === 0 && count(e2, 'close') === 1 && e3.length === 0 &&
     count(e4, 'release') === 1 && count(e4, 'snap') === 0 && e5.length === 0,
     `holds ${[h1, h2, h3, h4, h5].map(Number).join('')} events [${types(e2)}] [${types(e3)}] [${types(e4)}] [${types(e5)}]`);
@@ -187,17 +188,17 @@ console.log('ORBHOLE hands.js test\n');
   let inc = true;
   for (let k = 1; k < samples.length; k++) if (samples[k] < samples[k - 1] - 1e-9) inc = false;
   const full = tr.hands[1].strength;
-  // a cupped hold settles lower
+  // a claw (0.6) holds at a lower strength (still well above the sim's capture gate)
   const tr2 = new HandTracker();
   run(tr2, 1, () => ({ curl: 0 }), 0.2);
-  run(tr2, 1, () => ({ curl: curlFor(0.4) }), 0.8);
+  run(tr2, 1, () => ({ curl: curlFor(0.6) }), 0.8);
   const cupped = tr2.hands[1].strength;
   // decay after a slow release
   const dec = [];
   run(tr, 1, (t) => ({ curl: Math.max(0, 1 - t / 1.0) }), 1.2, { each: (st) => dec.push(st.strength) });
-  check('strength ramps up over ~0.25 s to 1 for a fist, ≈0.4 cupped, decays to 0 after release',
-    inc && samples[0] < 0.6 && full > 0.98 && cupped > 0.25 && cupped < 0.55 && dec[dec.length - 1] === 0,
-    `fist @0.07/0.13/0.19/0.31/0.6 s: ${samples.map(f3).join(' ')}; cupped ${f3(cupped)}; after release ${f3(dec[dec.length - 1])}`);
+  check('strength ramps up over ~0.25 s to 1 for a fist, ≈0.44 for a claw (0.6), decays to 0 after release',
+    inc && samples[0] < 0.6 && full > 0.98 && tr2.hands[1].hold && cupped > 0.3 && cupped < 0.55 && dec[dec.length - 1] === 0,
+    `fist @0.07/0.13/0.19/0.31/0.6 s: ${samples.map(f3).join(' ')}; claw ${f3(cupped)}; after release ${f3(dec[dec.length - 1])}`);
 }
 
 // ---- 5./6. Snap vs release ----------------------------------------------------------------------
@@ -269,6 +270,47 @@ function openTest(T, extra = {}) {
   run(tr2, 1, () => ({ curl: 1 }), 0.5);
   const ev2 = run(tr2, 1, (t, f) => (f < 6 ? null : { curl: 0 }), 0.5);
   check('flick open hidden by a 6-frame dropout -> still one snap', count(ev2, 'snap') === 1 && count(ev2, 'lost') === 0, `[${types(ev2)}]`);
+  // a ball carried in a claw (≈0.6, only 0.25 of openness left to SNAP_TO) snaps on a normal 0.25 s open: the
+  // snap rate is normalised by the travel left. (The open is eased in and out like a real hand's.)
+  const tr6 = new HandTracker();
+  run(tr6, 1, () => ({ curl: 0 }), 0.2);
+  run(tr6, 1, () => ({ curl: 1 }), 0.3);
+  const cw = curlFor(0.6);
+  run(tr6, 1, (t) => ({ curl: 1 + (cw - 1) * Math.min(1, t / 0.4) }), 1.2);
+  const held6 = tr6.hands[1].hold, o6 = tr6.hands[1].openness;
+  const ev6 = run(tr6, 1, (t) => { const u = Math.min(1, t / 0.25); return { curl: cw * (1 - u * u * (3 - 2 * u)) }; }, 0.6);
+  const s6 = ev6.find((e) => e.type === 'snap');
+  check('claw (0.6) carried 0.8 s, then opened in 0.25 s -> exactly one snap, power > 0.75',
+    held6 && count(ev6, 'snap') === 1 && count(ev6, 'release') === 0 && s6.power > 0.75,
+    `held ${held6} at ${f3(o6)} [${types(ev6)}] power ${s6 ? f3(s6.power) : '-'}`);
+}
+
+// ---- 6b. Tracking glitches during a hold: nothing ends on one or two frames --------------------------------
+{
+  const fistHeld = () => { const tr = new HandTracker(); run(tr, 1, () => ({ curl: 0 }), 0.2); run(tr, 1, () => ({ curl: 1 }), 0.6); return tr; };
+  // 1-3 frames of a raw OPEN pose on a held fist (the tracker briefly mis-reads the occluded fingers). (From 4 frames
+  // = 55 ms on, it cannot be told from a real snap.)
+  let glitchOk = true, table = '';
+  for (const n of [1, 2, 3]) {
+    const tr = fistHeld();
+    const ev = run(tr, 1, (t, f) => ({ curl: f < n ? 0 : 1 }), 0.6);
+    table += `${n}f:[${types(ev)}] `;
+    if (ev.length || !tr.hands[1].hold) glitchOk = false;
+  }
+  check('held fist, 1-3 frames of raw open pose, back to fist -> no snap, no release, still holding', glitchOk, table.trim());
+  // 6 frames drifting partly open (past HOLD_OFF, short of SNAP_TO) and back: not a release
+  const tr2 = fistHeld();
+  const c82 = curlFor(0.82);
+  let maxO = 0;
+  const ev2 = run(tr2, 1, (t, f) => ({ curl: f < 6 ? 1 + (c82 - 1) * Math.min(1, (f + 1) / 3) : 1 }), 0.6,
+    { each: (st) => { maxO = Math.max(maxO, st.openness); } });
+  check('held fist drifts to 0.82 open for 6 frames, then closes -> no release, still holding',
+    ev2.length === 0 && tr2.hands[1].hold && maxO > 0.76, `max openness ${f3(maxO)} [${types(ev2)}]`);
+  // the same drift held open longer than RELEASE_CONFIRM does release (once)
+  const tr3 = fistHeld();
+  const ev3 = run(tr3, 1, (t, f) => ({ curl: 1 + (c82 - 1) * Math.min(1, (f + 1) / 3) }), 0.6);
+  check('held fist drifts to 0.82 open and stays -> one release (after ~0.1 s), no snap',
+    count(ev3, 'release') === 1 && count(ev3, 'snap') === 0 && !tr3.hands[1].hold, `[${types(ev3)}]`);
 }
 
 // ---- 7. Pointing --------------------------------------------------------------------------------
@@ -341,8 +383,8 @@ function jitterRun(params, secs, seed, amp = 0.003) {
   return { ev, flips, oMin, oMax, vMax, st: st0 };
 }
 {
-  for (const [name, params] of [['still fist', { curl: 1 }], ['still open hand', { curl: 0 }], ['cupped hand at 0.56', { curl: curlFor(0.56) }],
-    ['holding cupped hand at 0.45', { curl: curlFor(0.45) }], ['relaxed hand at 0.80', { curl: curlFor(0.8) }]]) {
+  for (const [name, params] of [['still fist', { curl: 1 }], ['still open hand', { curl: 0 }], ['cupped hand at 0.71 (in the band)', { curl: curlFor(0.71) }],
+    ['holding a claw at 0.60', { curl: curlFor(0.6) }], ['relaxed hand at 0.80', { curl: curlFor(0.8) }]]) {
     const r = jitterRun(params, 5, name.length * 31 + 1);
     check(`±3 mm jitter @72 Hz, 5 s, ${name}: no events / transitions`, r.ev.length === 0 && r.flips === 0,
       `hold=${r.st.hold} events ${r.ev.length}, flips ${r.flips}, openness ${f3(r.oMin)}..${f3(r.oMax)}, max palm speed ${f3(r.vMax)} m/s`);
@@ -372,13 +414,41 @@ function jitterRun(params, secs, seed, amp = 0.003) {
   let lostAt = -1, zeroAt = -1;
   const evB = run(tr2, 1, () => null, 1.5, { each: (s, t) => { if (!s.present && lostAt < 0) lostAt = t; if (s.presence === 0 && zeroAt < 0) zeroAt = t; } });
   const ev2 = evA.concat(evB);
-  check('tracking loss: coasts 0.1 s, then one lost + one release, hold false, presence fades in ~0.25 s, colliders cleared',
+  check('tracking loss mid-hold: coasts, then after the 0.45 s hold grace one lost + one release, hold false, presence fades in ~0.25 s, colliders cleared',
     midHold && midPresent && count(ev2, 'lost') === 1 && count(ev2, 'release') === 1 && !st.hold && !st.present &&
+    Math.abs(0.1 + lostAt - HAND_TUNING.LOST_GRACE_HOLD) < 0.03 &&
     st.presence === 0 && st.strength === 0 && st.colliderCount === 0 && zeroAt - lostAt > 0.2 && zeroAt - lostAt < 0.3 && st.source === 'none',
     `held during coast ${midHold}, events [${types(ev2)}], lost after ${f3(0.1 + lostAt)} s, faded ${f3(zeroAt - lostAt)} s later`);
   const ev3 = run(tr2, 1, () => ({ curl: 0 }), 0.3);
   check('re-acquired after loss: present, no stale events, velocity not spiking', st.present && ev3.length === 0 && Math.hypot(st.vel.x, st.vel.y, st.vel.z) < 0.05,
     `events [${types(ev3)}], speed ${f3(Math.hypot(st.vel.x, st.vel.y, st.vel.z))}`);
+  // a 0.3 s dropout mid-hold (an occluded fist): nothing happens, the hand freezes after a short glide, and it
+  // carries on when it comes back closed; a 0.6 s dropout releases once
+  {
+    const tr = new HandTracker();
+    run(tr, 1, (t) => ({ curl: 1, wrist: [2 * t, 1, -0.3] }), 0.6);     // moving at 2 m/s when it vanishes
+    const s = tr.hands[1], p0 = { ...s.palm }, str0 = s.strength;
+    let maxGlide = 0, strMin = 1, holdAll = true;
+    const evA = run(tr, 1, () => null, 0.3, { each: (h) => {
+      maxGlide = Math.max(maxGlide, Math.hypot(h.palm.x - p0.x, h.palm.y - p0.y, h.palm.z - p0.z));
+      strMin = Math.min(strMin, h.strength); if (!h.hold || !h.present) holdAll = false; } });
+    const speed = Math.hypot(s.vel.x, s.vel.y, s.vel.z);
+    const evB = run(tr, 1, () => ({ curl: 1, wrist: [1.25, 1, -0.3] }), 0.3);
+    check('0.3 s dropout mid-hold: no lost / release, hold + strength kept, glide ≤ 5 cm then frozen, continues when back closed',
+      evA.length === 0 && evB.length === 0 && holdAll && strMin >= str0 - 1e-9 && maxGlide > 0.04 && maxGlide <= 0.0501 && speed === 0 && s.hold,
+      `events [${types(evA)}] then [${types(evB)}], glide ${f3(maxGlide * 1000)} mm, speed at the end ${f3(speed)}, strength ${f3(str0)} -> min ${f3(strMin)}`);
+    const tr2 = new HandTracker();
+    run(tr2, 1, () => ({ curl: 1 }), 0.6);
+    const ev = run(tr2, 1, (t) => (t < 0.6 ? null : { curl: 1 }), 0.9);
+    check('0.6 s dropout mid-hold: one lost + one release, then a new close when it is back',
+      count(ev, 'lost') === 1 && count(ev, 'release') === 1 && count(ev, 'snap') === 0 && count(ev, 'close') === 1, `[${types(ev)}]`);
+    // a hand that was not holding is lost after the short grace
+    const tr3 = new HandTracker();
+    run(tr3, 1, () => ({ curl: 0 }), 0.4);
+    let lostAt = -1;
+    run(tr3, 1, () => null, 0.5, { each: (h, t) => { if (!h.present && lostAt < 0) lostAt = t; } });
+    check('an open hand that vanishes is lost after the short grace (0.18 s)', Math.abs(lostAt - HAND_TUNING.LOST_GRACE) < 0.03, `lost after ${f3(lostAt)} s`);
+  }
   // never-tracked hands emit nothing
   const tr3 = new HandTracker();
   const ev4 = run(tr3, 0, () => null, 0.5);
@@ -507,7 +577,7 @@ function makeMockXR({ fill = true, handedness = ['left', 'right'] } = {}) {
 }
 {
   const seq = (t) => {
-    if (t > 2.0 && t < 2.3) return null; // a real loss in the middle
+    if (t > 2.0 && t < 2.6) return null; // a real loss in the middle (longer than the 0.45 s hold grace)
     const curl = t < 0.5 ? 0 : t < 1.2 ? 1 : t < 1.32 ? Math.max(0, 1 - (t - 1.2) / 0.12) : t < 1.8 ? 0.2 : 1;
     const q = [Math.sin(t) * 0.3, Math.sin(t * 0.7) * 0.4, 0.1, 1];
     return { handedness: 'right', curl, wrist: [0.1 + 0.3 * Math.sin(t * 2), 1.1 + 0.1 * t, -0.3], quat: q, pinch: t > 1.5 && t < 1.7 };
@@ -591,6 +661,64 @@ function makeMockXR({ fill = true, handedness = ['left', 'right'] } = {}) {
   const tr2 = new HandTracker();
   for (let i = 0; i < 5; i++) tr2.update(xr.frame, xr.ref, DT, xr.session);
   check('tracked hand preferred over a controller of the same handedness', tr2.hands[1].source === 'hand');
+  // X / Y or A / B (xr-standard buttons 4 / 5) -> one 'menu' event per press; the poke point is the front of the ball
+  const mb = [{ value: 0 }, { value: 0 }, { value: 0 }, { value: 0 }, { pressed: false }, { pressed: false }];
+  const msrc = { handedness: 'left', gripSpace: { id: 'grip' }, gamepad: { buttons: mb } };
+  const mframe = { getPose: (s, r) => (s === msrc.gripSpace && r === ref ? { transform: { position: { x: -0.2, y: 1.1, z: -0.3 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } : null) };
+  const msess = { inputSources: [msrc] };
+  const tr3 = new HandTracker();
+  const mev = [];
+  const press = (n, b4, b5) => { for (let i = 0; i < n; i++) { mb[4].pressed = b4; mb[5].pressed = b5; tr3.update(mframe, ref, DT, msess); mev.push(...types(tr3.hands[0].events)); } };
+  press(5, false, false); press(10, true, false); press(5, false, false); press(3, false, true); press(3, true, true); press(5, false, false);
+  const L = tr3.hands[0], tip = L.indexTip;
+  const tipD = Math.hypot(tip.x - (L.palm.x + L.forward.x * 0.035), tip.y - (L.palm.y + L.forward.y * 0.035), tip.z - (L.palm.z + L.forward.z * 0.035));
+  check('controller: X / Y or A / B -> one menu event per press (no repeats while held); indexTip 3.5 cm ahead of the grip',
+    mev.filter((e) => e === 'menu').length === 2 && tipD < 1e-6 && Math.abs(Math.hypot(tip.x + 0.2, tip.y - 1.1, tip.z + 0.3) - 0.035) < 1e-3,
+    `events [${mev}], tip off ${f3(tipD * 1000)} mm`);
+}
+
+// ---- 14b. Where a hold may start (XR viewer pose): not with a hand resting low or behind you -----------------
+{
+  // head at 1.6 m looking straight ahead (-Z); a fist in front of the chest, and the same fist hanging at the side
+  const sideTest = (palm, withHead = true) => {
+    const xr = makeMockXR({ fill: true });
+    if (withHead) xr.frame.getViewerPose = (r) => ({ transform: { position: { x: 0, y: 1.6, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } }, emulatedPosition: false });
+    const tr = new HandTracker(), ev = [];
+    for (let f = 0; f < 50; f++) {
+      xr.data[1] = makeHandPose({ handedness: 'right', curl: f < 10 ? 0 : 1, palm });
+      tr.update(xr.frame, xr.ref, DT, xr.session);
+      ev.push(...types(tr.hands[1].events));
+    }
+    return { hold: tr.hands[1].hold, ev };
+  };
+  const front = sideTest([0.15, 1.25, -0.35]), low = sideTest([0.25, 0.7, -0.05]), behind = sideTest([0.3, 1.4, 0.25]);
+  const noHead = sideTest([0.25, 0.7, -0.05], false);
+  check('XR: a fist in front of you holds; hanging 0.9 m below the head or beside / behind it does not start one; no viewer pose = no gate',
+    front.hold && front.ev.filter((t) => t === 'close').length === 1 && !low.hold && low.ev.length === 0 && !behind.hold && behind.ev.length === 0 && noHead.hold,
+    `front ${front.hold} [${front.ev}], low ${low.hold} [${low.ev}], behind ${behind.hold} [${behind.ev}], no head ${noHead.hold}`);
+  // the gate never ends a hold: close in front, then lower the fist to the hip
+  const xr = makeMockXR({ fill: true });
+  xr.frame.getViewerPose = () => ({ transform: { position: { x: 0, y: 1.6, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } });
+  const tr = new HandTracker(), ev = [];
+  for (let f = 0; f < 90; f++) {
+    const u = Math.min(1, Math.max(0, (f - 30) / 40));
+    xr.data[1] = makeHandPose({ handedness: 'right', curl: f < 10 ? 0 : 1, palm: [0.15 + 0.1 * u, 1.25 - 0.55 * u, -0.35 + 0.3 * u] });
+    tr.update(xr.frame, xr.ref, DT, xr.session);
+    ev.push(...types(tr.hands[1].events));
+  }
+  check('XR: a hold started in front carries on when the fist is lowered to the hip', tr.hands[1].hold && ev.join() === 'close', `[${ev}]`);
+  // the long hold grace is for XR dropouts: when the XR frames stop (the session ended) mid-dropout, the hand is lost
+  // after the short grace, so no ghost hold lingers on the page
+  const xr2 = makeMockXR({ fill: true }), tr2 = new HandTracker();
+  xr2.data[1] = makeHandPose({ handedness: 'right', curl: 1, wrist: [0.1, 1.2, -0.3] });
+  for (let f = 0; f < 40; f++) tr2.update(xr2.frame, xr2.ref, DT, xr2.session);
+  xr2.data[1] = null;
+  for (let f = 0; f < 7; f++) tr2.update(xr2.frame, xr2.ref, DT, xr2.session);   // 0.1 s XR dropout: still holding
+  const midHold = tr2.hands[1].hold && tr2.hands[1].present;
+  let lostAt = -1;
+  for (let f = 0; f < 40; f++) { tr2.updateSynthetic(DT); if (!tr2.hands[1].present && lostAt < 0) lostAt = (f + 1) * DT; }
+  check('XR frames stop mid-dropout (session over): lost after the short 0.18 s grace, not the 0.45 s hold grace',
+    midHold && lostAt > 0 && 0.1 + lostAt < HAND_TUNING.LOST_GRACE + 0.03, `held through the XR dropout ${midHold}, lost ${f3(0.1 + lostAt)} s after the last data`);
 }
 
 // ---- 15. Degenerate input ------------------------------------------------------------------------------

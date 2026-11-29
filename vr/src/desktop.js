@@ -19,8 +19,11 @@
 //   (throw by moving while you let go); right-click or Space = snap (explode) with power 1; right or middle
 //   drag = orbit the camera; wheel = push the hand deeper / pull it closer; ctrl+wheel (trackpad pinch) =
 //   camera distance. In Sculpt, Space held = pinch.
-//   touch: one finger = closed hand that follows the finger; quick second-finger tap or a double tap =
-//   snap; two-finger drag = orbit, two-finger pinch = camera distance.
+//   touch: one finger = closed hand that follows the finger (held TOUCH_OFFSET_PX above it, so the ball is not
+//   under your thumb); the BOOM button (#btn-boom, shown while a finger holds), a quick second-finger tap or a
+//   double tap = snap; two-finger drag = orbit, two-finger pinch = camera distance.
+//   Space is the game key only when no button / link / form control has the keyboard focus (then it does what
+//   it does there).
 
 import * as THREE from 'three';
 import { BOX_W, BOX_H, BOX_D, BOX_Z_OFFSET } from './config.js';
@@ -64,6 +67,9 @@ const TAP_T = 0.25, TAP_PX = 20;                   // a quick touch
 const DOUBLE_TAP_T = 0.32, DOUBLE_TAP_PX = 50;     // second tap within this time / distance = snap
 const TWO_TAP_T = 0.3, TWO_TAP_PX = 14;            // quick second finger = snap, else two-finger orbit
 const TOUCH_FADE_T = 0.15;                         // s the hand stays after the finger lifts
+const TOUCH_OFFSET_PX = 56;                        // CSS px the touch hand sits above the finger
+// focused elements that own the Space key (activation, toggling, typing)
+const SPACE_OWNERS = 'button, summary, a, input, select, textarea, [role=button], [role=radio], [role=switch], [contenteditable]';
 
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
 
@@ -143,6 +149,7 @@ export class DesktopInput {
     this._onKeyUp = this._onKeyUp.bind(this);
     this._onBlur = this._onBlur.bind(this);
     this._onLeave = this._onLeave.bind(this);
+    this._onBoom = this._onBoom.bind(this);
     this._onContext = (e) => e.preventDefault();
     this._onMouseDown = (e) => { if (e.button === 1) e.preventDefault(); }; // no middle-button autoscroll
     canvas.style.touchAction = 'none';
@@ -157,6 +164,10 @@ export class DesktopInput {
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('pointerout', this._onLeave);
+    // touch: the BOOM button in the thumb zone (index.html), shown while a finger holds the hand closed
+    this.boomEl = typeof document !== 'undefined' ? document.getElementById('btn-boom') : null;
+    this._boomOn = false;
+    if (this.boomEl) this.boomEl.addEventListener('pointerdown', this._onBoom);
 
     this._placeCamera(0, true);
   }
@@ -171,6 +182,7 @@ export class DesktopInput {
       const st = this.hand;
       st.present = false; st.tracked = false; st.hold = false; st.strength = 0; st.colliderCount = 0;
       st.pinch = false; this.hold = false;
+      this._showBoom(false);
     } else {
       this._targetInit = false; // snap the camera back to its orbit on the next update
       this._fovSet = -1;        // the XR session rewrote fov / projection: restore ours
@@ -204,6 +216,21 @@ export class DesktopInput {
     this._placeCamera(dt, false);
     this._updateCursor(dt);
     this._updateHand(dt);
+    this._showBoom(this.touchHold && !this.snapLatch && !this.orbit);
+  }
+
+  // The BOOM button: only touched when its state changes (no per-frame DOM writes).
+  _showBoom(on) {
+    if (on === this._boomOn || !this.boomEl) return;
+    this._boomOn = on;
+    this.boomEl.classList.toggle('show', on);
+  }
+
+  _onBoom(e) {
+    if (!this._enabled) return;
+    e.preventDefault();             // no focus, no emulated mouse events
+    this._gesture(e);
+    this.snap(1);                   // the finger on the scene stays open until it lifts (snapLatch)
   }
 
   dispose() {
@@ -219,6 +246,7 @@ export class DesktopInput {
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('blur', this._onBlur);
     window.removeEventListener('pointerout', this._onLeave);
+    if (this.boomEl) { this.boomEl.removeEventListener('pointerdown', this._onBoom); this._showBoom(false); }
   }
 
   // ---- camera ---------------------------------------------------------------------------------
@@ -230,7 +258,7 @@ export class DesktopInput {
   _box() {
     const b = this.getBox ? this.getBox() : null;
     if (b && Number.isFinite(b.cx) && Number.isFinite(b.hx) && b.hx > 0) return b;
-    // fallback: the SPEC's box from the anchor, unyawed
+    // fallback: the default box around the anchor, unyawed
     const a = this._anchor();
     const fb = this._fbBox || (this._fbBox = { cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, yaw: 0, cos: 1, sin: 0 });
     fb.cx = a.x; fb.cy = BOX_H / 2; fb.cz = a.z + BOX_Z_OFFSET; fb.hx = BOX_W / 2; fb.hy = BOX_H / 2; fb.hz = BOX_D / 2;
@@ -453,11 +481,11 @@ export class DesktopInput {
     if (this.events.onGesture) { try { this.events.onGesture(e); } catch (err) { console.error(err); } }
   }
 
-  _setNdc(e) {
+  _setNdc(e, offsetY = 0) {
     const r = this.canvas.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return;
     this.ndcX = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1.2, 1.2);
-    this.ndcY = clamp(-(((e.clientY - r.top) / r.height) * 2 - 1), -1.2, 1.2);
+    this.ndcY = clamp(-(((e.clientY - offsetY - r.top) / r.height) * 2 - 1), -1.2, 1.2);
   }
 
   // Mouse buttons are tracked as a bitmask: a second button pressed while another is held arrives as
@@ -558,12 +586,19 @@ export class DesktopInput {
     else this.depthT = clamp(this.depthT - dy * DEPTH_PER_PX, DEPTH_MIN, DEPTH_MAX);
   }
 
+  // Space belongs to the game when the page itself (body) or the scene has the focus, or a non-interactive element;
+  // a focused button, summary, link or form control keeps its own Space (activate, toggle, type).
+  _spaceIsOurs(e) {
+    const t = e.target;
+    if (!t || t === document.body || t === document.documentElement || t === this.canvas || t === this.boomEl) return true;
+    if (t.isContentEditable) return false;
+    return !(typeof t.closest === 'function' && t.closest(SPACE_OWNERS));
+  }
+
   _onKeyDown(e) {
     if (!this._enabled || e.code !== 'Space') return;
-    const t = e.target;
-    const tag = t && t.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
-    e.preventDefault(); // no page scroll, no re-click of a focused button
+    if (!this._spaceIsOurs(e)) return;
+    e.preventDefault(); // no page scroll
     if (e.repeat) return;
     this._gesture(e);
     this.spaceDown = true;
@@ -572,9 +607,8 @@ export class DesktopInput {
 
   _onKeyUp(e) {
     if (e.code !== 'Space') return;
-    const tag = e.target && e.target.tagName;
-    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') e.preventDefault();
-    this.spaceDown = false;
+    this.spaceDown = false;          // (always: a Sculpt pinch must end even if the focus moved meanwhile)
+    if (this._spaceIsOurs(e)) e.preventDefault();
   }
 
   // ---- touch ------------------------------------------------------------------------------------
@@ -583,7 +617,7 @@ export class DesktopInput {
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
     if (this.touches.size === 1) {
       this.primary = e.pointerId;
-      this._setNdc(e);
+      this._setNdc(e, TOUCH_OFFSET_PX);
       this.touchStart = nowS();
       this.touchMoved = 0;
       this.touchFade = 0;
@@ -617,7 +651,7 @@ export class DesktopInput {
     this.touchMoved += Math.hypot(e.clientX - t.x, e.clientY - t.y);
     t.x = e.clientX; t.y = e.clientY;
     if (this.touches.size === 1) {
-      if (e.pointerId === this.primary && !this.orbit) this._setNdc(e);
+      if (e.pointerId === this.primary && !this.orbit) this._setNdc(e, TOUCH_OFFSET_PX);
       return;
     }
     const tw = this.two;

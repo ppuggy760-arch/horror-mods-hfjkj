@@ -1,9 +1,13 @@
 // ORBHOLE — text.js: canvas text -> crisp textures for the in-VR UI (menu.js, hud.js).
 //
 //   FONT_DISPLAY, FONT_BODY            CSS font stacks (Unbounded / Space Grotesk, system fallbacks)
-//   TEX_SCALE                          canvases are drawn at 2x their logical size
+//   TEX_SCALE                          default texels per logical px (2). Pass a smaller `scale` where the texture
+//                                      covers fewer headset pixels than 2x gives: the HUD hint / title use 1.25 and
+//                                      the menu atlas 1.5 (each ~1.2-1.3x the Quest 3's pixels at their distance),
+//                                      which cuts what a redraw uploads and what the textures hold by 44-61%.
 //   makeCanvasTexture(w, h, scale?)    -> { canvas, ctx, texture, w, h, scale }: ctx is pre-scaled, so draw in
-//                                      logical px. Mipmapped, max anisotropy, premultiplied upload.
+//                                      logical px. Mipmapped, max anisotropy, premultiplied upload (mipmaps +
+//                                      anisotropy keep small text legible at 0.4-0.7 m whatever the scale).
 //   onFontsReady(cb) -> unsubscribe    cb() once the UI fonts have loaded (and again if late fonts arrive)
 //   font(weight, size, family)         canvas font string
 //   roundRect(ctx, x, y, w, h, r)      rounded-rect path (no fill)

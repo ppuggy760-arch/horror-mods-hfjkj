@@ -37,7 +37,7 @@ const DT = 1 / 72;
 const HEAD = { x: 0, y: 1.6, z: 0.3 };          // a standing player's eyes
 const FWD = { x: 0, y: 0, z: -1 };
 
-/* ---------------- renderer (SPEC main.js settings) ---------------- */
+/* ---------------- renderer (main.js settings) ---------------- */
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.setSize(960, 600, false);
@@ -232,12 +232,14 @@ function pokeTests() {
   step(30);
   for (let z = 0.05; z > -0.01; z -= 0.003) { set(T, P(z)); step(); }
   ok('re-armed second press', calls.filter((c) => c[0] === 'mode').length === 2);
-  // cooldown: two quick taps on two buttons within 0.25 s -> only the first counts
+  // cooldown: two deliberate pokes (each hovers > POKE_DWELL first) on two swatches within 0.25 s -> only the first counts
   set(T, { x: 0.6, y: 0.9, z: 0.5 }); step(30);                           // away, past the cooldown
   calls.length = 0;
   const A = (z) => menu.buttonWorld('theme-lava', z), B = (z) => menu.buttonWorld('theme-toxic', z);
-  for (let z = 0.05; z > 0.0; z -= 0.012) { set(T, A(z)); step(); }
-  for (let z = 0.03; z > -0.005; z -= 0.012) { set(T, B(z)); step(); }      // teleport-ish to B and press within cooldown
+  set(T, A(0.03)); step(5);                                                // hover lava ~70 ms ...
+  for (let z = 0.018; z > -0.01; z -= 0.012) { set(T, A(z)); step(); }      // ... and poke it
+  set(T, B(0.03)); step(4);                                                // hover toxic ~55 ms ...
+  for (let z = 0.018; z > -0.01; z -= 0.012) { set(T, B(z)); step(); }      // ... poke it ~0.1 s after the first press
   const th = calls.filter((c) => c[0] === 'theme');
   ok('theme press with fingertip origin', th.length >= 1 && th[0][1] === 'lava' && th[0][2] && Number.isFinite(th[0][2].x), JSON.stringify(th.map((c) => c[1])));
   ok('cooldown blocks a press 0.1 s later', th.length === 1);
@@ -250,11 +252,23 @@ function pokeTests() {
   for (let k = 0; k <= 12; k++) { const u = k / 12; set(T, { x: r0.x + (r1.x - r0.x) * u, y: r0.y, z: r0.z }); step(); }
   set(T, menu.buttonWorld('recenter', -0.004)); step(3);
   ok('sliding in along the surface does not press', !calls.length, JSON.stringify(calls));
-  // fast poke: 3 cm per frame straight through
+  // quick poke: hover, then 1.5 cm per frame (~1.1 m/s) straight through: the tip skips the surface in one frame
+  const vel = (sp) => { const n = menu.ez; T.indexTipVel.x = -n.x * sp; T.indexTipVel.y = -n.y * sp; T.indexTipVel.z = -n.z * sp; };
   calls.length = 0;
   set(T, menu.buttonWorld('reform', 0.08)); step(30);
-  for (const z of [0.05, 0.02, -0.01, -0.02]) { set(T, menu.buttonWorld('reform', z)); step(); }
-  ok('fast poke presses once', calls.filter((c) => c[0] === 'reform').length === 1, JSON.stringify(calls));
+  set(T, menu.buttonWorld('reform', 0.035)); step(5);
+  vel(1.08);
+  for (const z of [0.02, 0.005, -0.01, -0.025]) { set(T, menu.buttonWorld('reform', z)); step(); }
+  vel(0);
+  ok('quick poke (1.1 m/s) presses once', calls.filter((c) => c[0] === 'reform').length === 1, JSON.stringify(calls));
+  // a swipe faster than POKE_MAX_SPEED (1.5 m/s) through a hovered button is not a poke
+  calls.length = 0;
+  set(T, menu.buttonWorld('recenter', 0.08)); step(30);
+  set(T, menu.buttonWorld('recenter', 0.035)); step(5);
+  vel(2.2);
+  for (const z of [0.005, -0.025]) { set(T, menu.buttonWorld('recenter', z)); step(); }
+  vel(0);
+  ok('fast swipe (2.2 m/s) does not press', !calls.length, JSON.stringify(calls));
   // toggles
   calls.length = 0; sounds.length = 0;
   set(T, menu.buttonWorld('sound', 0.06)); step(30);

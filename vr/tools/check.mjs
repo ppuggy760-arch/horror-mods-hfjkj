@@ -97,7 +97,7 @@ function pageHelpers() {
     },
     // whole-run invariants (never reset): checked on every observed frame of every scenario
     inv: { frames: 0, maxOut: 0, outFrames: 0, nanFrames: 0, firstNaN: '', rendered: 0, maxCalls: 0, maxTris: 0 },
-    /** after a rendered frame: draw-call / triangle budget (SPEC: ~20 calls, < 250k triangles) */
+    /** after a rendered frame: draw-call / triangle budget (≤ 24 calls, < 250k triangles) */
     budget() {
       const st = O.stats, I = T.inv;
       I.rendered++;
@@ -367,6 +367,7 @@ await page.waitForFunction(() => __ORB.audio.ready, null, { timeout: 20000 }).ca
 const aud = await ev(() => ({ ready: __ORB.audio.ready, state: __ORB.audio.context && __ORB.audio.context.state }));
 ok('audio engine initialised (autoplay flag)', aud.ready, `context ${aud.state}`);
 await ev(() => { __ORB.dom.hideAll(); T.clean(); });
+await page.waitForTimeout(500);                 // let the landing card's 0.35 s CSS fade finish (frames below are synchronous)
 
 /* ---- black hole: approach, close, carry, snap, float, reform ---- */
 if (want('bh')) {
@@ -616,6 +617,97 @@ if (want('xr')) {
   await shot('xr-3-passthrough');
   const ar = await ev(() => { const O = __ORB; const r = { sky: O.env.sky.visible, floor: O.env.floor.visible }; O.synth(1, null); O.xrTest.end(); T.secs(0.2, false); document.documentElement.classList.remove('fake-room'); r.after = O.env.sky.visible; r.view = O.dom.view; return r; });
   ok('xr: mixed reality hides sky + floor, restores them on exit', !ar.sky && !ar.floor && ar.after && ar.view === 'landing', JSON.stringify(ar));
+
+  // onboarding (a first session: tutorial + wrist hint not yet done), the no-hands hint and a hidden session
+  await ev(() => T.clean('blackhole'));
+  const ob = await ev(() => {
+    const O = __ORB, THREE = O.THREE, S = O.settings, out = {};
+    S.tutorialDone = false; S.menuSeen = false;
+    const qq = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.25, 0, 0, 'YXZ'));
+    const pose = { position: { x: 0, y: 1.6, z: 0.3 }, orientation: { x: qq.x, y: qq.y, z: qq.z, w: qq.w } };
+    O.camera.position.set(0, 1.6, 0.3); O.camera.quaternion.copy(qq); O.camera.updateMatrixWorld();
+    const step = (s, fn) => { const k = Math.round(s * 72); for (let i = 0; i < k; i++) { fn && fn(i, k); O.xrTest.frame(1, 1 / 72, pose, { render: false }); T.observe(); } };
+    const hint = () => (O.xr.hintKey ? O.hud._hint.next || O.hud._hint.text : '');
+    O.xrTest.start('immersive-vr');
+    step(0.5);
+    out.start = hint();
+    const A = O.sim.anchor, P = { x: A.x + 0.3, y: A.y + 0.05, z: A.z + 0.1 }, n = { x: -1, y: 0, z: -0.25 };
+    step(0.7, (i) => O.synth(1, T.pose(1, P, n, Math.min(1, i / 15))));
+    out.pulling = hint(); out.pullHeld = O.sim.held[1];
+    step(1.2, () => O.synth(1, T.pose(1, P, n, 1)));
+    out.full = hint();
+    step(0.1, (i) => O.synth(1, T.pose(1, P, n, 1 - Math.min(1, (i + 1) / 6), { spread: 1 })));
+    out.saved = JSON.parse(localStorage.getItem('orbhole.settings.v1')).tutorialDone;
+    step(3, () => O.synth(1, T.pose(1, P, n, 0)));
+    out.again = hint();
+    step(0.4, (i) => O.synth(1, T.pose(1, P, n, Math.min(1, i / 10))));
+    out.tut = O.xr.tut;
+    step(0.15, (i) => O.synth(1, T.pose(1, P, n, 1 - Math.min(1, (i + 1) / 6), { spread: 1 })));
+    out.menuT = O.xr.menuHintT;
+    step(2.2, () => O.synth(1, T.pose(1, P, n, 0)));
+    out.menu = hint(); out.menuOn = O.xr.menuHintOn > 0;
+    O.synth(1, null);
+    step(4);
+    out.noHands = hint();
+    O.synth(1, T.pose(1, P, n, 0));
+    step(0.4, () => O.synth(1, T.pose(1, P, n, 0)));
+    out.handsBack = hint();
+    // a hidden session: the scene freezes (sim, timers), the hands are let go of, audio is suspended; then it resumes
+    const t0 = O.sim.time, mt = O.xr.menuHintT;
+    O.xrTest.visibility('hidden');
+    step(0.5, () => O.synth(1, T.pose(1, P, n, 1)));
+    out.hidden = { frozen: O.sim.time === t0, audio: O.audio.suspended, hands: O.hands[1].present, held: O.sim.held[1] };
+    O.xrTest.visibility('visible');
+    step(0.3, () => O.synth(1, T.pose(1, P, n, 0)));
+    out.visible = { runs: O.sim.time > t0, audio: O.audio.suspended, hands: O.hands[1].present };
+    O.synth(1, null);
+    O.xrTest.end(); T.secs(0.2, false);
+    // a returning player: the title and a short mode hint, no tutorial
+    O.xrTest.start('immersive-vr');
+    step(0.3);
+    out.returning = { tut: O.xr.tut, hint: hint(), menuT: O.xr.menuHintT };
+    O.xrTest.end(); T.secs(0.2, false);
+    return out;
+  });
+  ok('xr onboarding: a first session starts with "Make a fist near the orbs", which clears once the pull works',
+    /fist/i.test(ob.start) && !/fist/i.test(ob.pulling), JSON.stringify({ start: ob.start, pulling: ob.pulling, held: ob.pullHeld }));
+  ok('xr onboarding: a full ball held asks for the snap; the first blast saves tutorialDone',
+    /snap/i.test(ob.full) && ob.saved === true, JSON.stringify({ full: ob.full, saved: ob.saved }));
+  ok('xr onboarding: no close 2.5 s after the blast asks to pull them back; closing again finishes it',
+    /again/i.test(ob.again) && ob.tut === 'done', JSON.stringify({ again: ob.again, tut: ob.tut }));
+  ok('xr onboarding: the second blast brings the wrist-menu hint forward (shown ~1.5 s later)',
+    ob.menuT > 0 && ob.menuT <= 1.5 && /wrist/.test(ob.menu) && ob.menuOn, JSON.stringify({ menuT: ob.menuT, menu: ob.menu }));
+  ok('xr: no hands for 3 s says how to turn hand tracking on; it clears when a hand appears',
+    /No hands detected/.test(ob.noHands) && !/No hands/.test(ob.handsBack), JSON.stringify({ noHands: ob.noHands, back: ob.handsBack }));
+  ok('xr: a hidden session freezes the sim, lets go of the hands and suspends audio; visible again resumes',
+    ob.hidden.frozen && ob.hidden.audio && !ob.hidden.hands && ob.visible.runs && !ob.visible.audio && ob.visible.hands, JSON.stringify({ hidden: ob.hidden, visible: ob.visible }));
+  // the anchor waits for a real head pose (an emulated one is used after 1.5 s, then redone once from a real one);
+  // a reference-space reset re-anchors from the next pose
+  const an = await ev(() => {
+    const O = __ORB, r = {};
+    const at = (x, z, emu) => ({ position: { x, y: 1.6, z }, orientation: { x: 0, y: 0, z: 0, w: 1 }, emulatedPosition: emu });
+    const az = () => +O.sim.anchor.z.toFixed(4);
+    O.xrTest.start('immersive-vr');
+    O.xrTest.frame(Math.round(1.0 * 72), 1 / 72, at(0, 0.5, true), { render: false });
+    r.emu1s = { pending: O.xr.anchorPending, z: az() };
+    O.xrTest.frame(2, 1 / 72, at(0, 0.3, false), { render: false });
+    r.real = { pending: O.xr.anchorPending, z: az() };
+    O.xrTest.end(); T.secs(0.2, false);
+    O.xrTest.start('immersive-vr');
+    O.xrTest.frame(Math.round(1.7 * 72), 1 / 72, at(0, 0.5, true), { render: false });
+    r.emu17 = { pending: O.xr.anchorPending, z: az() };
+    O.xrTest.frame(2, 1 / 72, at(0, 0.2, false), { render: false });
+    r.redo = az();
+    O.xrTest.referenceReset();
+    O.xrTest.frame(2, 1 / 72, at(0, -0.1, false), { render: false });
+    r.reset = az();
+    O.xrTest.end(); T.secs(0.2, false);
+    return r;
+  });
+  ok('xr: the anchor waits for a real head pose (or 1.5 s), redoes an emulated one once; a reference-space reset re-anchors',
+    an.emu1s.pending && an.real.z === -0.15 && !an.emu17.pending && an.emu17.z === 0.05 && an.redo === -0.25 && an.reset === -0.55, JSON.stringify(an));
+  ok('xr onboarding: a returning player gets a short mode hint, no tutorial; the wrist hint waits 45 s',
+    ob.returning.tut === 'done' && /Close your hand/.test(ob.returning.hint) && ob.returning.menuT > 40, JSON.stringify(ob.returning));
 }
 
 /* ---- desktop: real mouse + keyboard + toolbar through the page ---- */

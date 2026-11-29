@@ -26,7 +26,7 @@ const COACH_SECS = 6.5;
 const COACH = {
   blackhole: {
     mouse: 'Hold the <b>left button</b> to pull the orbs in · <b>right-click</b> or <b>Space</b> to explode',
-    touch: '<b>Hold a finger</b> to pull the orbs in · <b>tap a second finger</b> to explode',
+    touch: '<b>Hold a finger</b> to pull the orbs in · tap <b>BOOM</b> (or a second finger) to explode',
   },
   sculpt: {
     mouse: 'Move to <b>push</b> · hold the <b>left button</b> to grab a chunk · hold <b>Space</b> to pinch strands',

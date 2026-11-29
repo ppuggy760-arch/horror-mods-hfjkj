@@ -3,12 +3,19 @@
 //   const menu = new Menu({ audio, onMode, onTheme, onSound, onAutoReform, onReform, onRecenter, onExit });
 //   scene.add(menu.object);
 //   menu.update(dt, hands, head, headFwd)   every frame after hands.update, before sim.step. Sets hand.blocked.
+//                   A hand's 'menu' event (a controller's X / Y or A / B) toggles the panel like the wrist button.
 //   menu.setState({ mode, theme, sound, autoReform })   any subset; never redraws a canvas
 //   menu.open() / menu.close() / menu.toggle() / menu.isOpen
 //   menu.buttons    id -> { x, y, w, h, x0, y0, x1, y1, kind } panel-local metres (x right, y up, origin at the
 //                   panel centre, z = 0 on the surface, +z toward the player). Ids: mode-<id>, theme-<id>, sound,
 //                   autoreform, reform, recenter, exit, close.
-//   menu.press(id)  same as a poke (works while closed too); 'wrist' toggles like the wrist button
+//   menu.press(id)  same as a poke (works while closed too), except that 'exit' leaves at once (a POKED Exit first
+//                   turns red, "Tap again to exit", and needs a second poke within 2.5 s); 'wrist' toggles like
+//                   the wrist button
+//
+// A poke counts only when it is deliberate: an extended index finger (not a fist, a held ball or a curled finger)
+// that hovered the same button for POKE_DWELL and comes in slower than POKE_MAX_SPEED. The wrist button pulses
+// the first few times it appears.
 //   menu.toWorld(lx, ly, lz, out) / menu.toLocal(x, y, z, out)   panel-local <-> world (tests)
 //   menu.wrist      { visible, x, y, z, hand } where the wrist button is (tests); menu.hover [id|null, id|null]
 //
@@ -37,7 +44,8 @@ const PANEL_H = PANEL_PX_H / PX_PER_M;    // 0.28 m
 const PANEL_RADIUS_PX = 40;
 const PANEL_GLOW_PX = 70;                 // soft outer glow / shadow around the body
 const SPAWN_DIST = 0.42;                  // m in front of the head (flat forward)
-const SPAWN_DROP = 0.15;                  // m below the eyes
+const SPAWN_DROP = 0.04;                  // m below the eyes: the blob (≈0.3 m below) stays visible under the panel
+const SPAWN_SIDE = 0.1;                   // m toward the poking hand (the one without the wrist button)
 const OPEN_T = 0.25, CLOSE_T = 0.18;      // s
 const OPEN_SCALE0 = 0.88, CLOSE_SCALE1 = 0.95;
 const OPEN_RISE = 0.012;                  // m the panel floats up while it opens
@@ -57,6 +65,13 @@ const BLOCK_DIST = 0.12;                  // m: a fingertip this close to the op
 const BLOCK_HOLD = 0.12;                  // s blocked stays on after leaving (no flicker)
 const HIT_PAD_PX = 8;                     // forgiving hit area around each button (half the smallest gap)
 const MIN_OPEN_TO_POKE = 0.8;             // open-animation fraction before presses count
+// Only a deliberate poke presses: an extended index finger (not a fist or a curled finger brushing through; not
+// gated on overall openness, a pointing hand reads ≈ 0.3), at a sane speed, after hovering the same button.
+const POKE_INDEX_MIN = 0.5;               // index finger openness
+const POKE_MAX_SPEED = 1.5;               // m/s fingertip speed into the panel
+const POKE_DWELL = 0.05;                  // s hovering the same button before a crossing counts
+const EXIT_CONFIRM_T = 2.5;               // s the Exit button waits for its second poke ("Tap again to exit")
+const CTL_COOLDOWN = 0.4;                 // s between controller menu-button toggles
 /* ---- tunables: button feel ---- */
 const MARGIN_PX = 20;                     // glow margin around each face quad
 const SINK_M = 0.004;                     // a fully pressed face sinks this far
@@ -77,19 +92,27 @@ const WRIST_R = 0.016;                    // disc radius (m)
 const WRIST_OUT = 0.025;                  // off the back of the wrist (along -normal)
 const WRIST_BACK = 0.01;                  // toward the elbow (along -forward)
 const WRIST_QUAD = 4.6;                   // quad size in disc radii (room for glow + rings)
-const WRIST_FACE_ON = 0.55, WRIST_FACE_OFF = 0.35;   // cos(back of wrist, direction to the head)
+// cos(back of wrist, direction to the head): a deliberate watch pose (≈1.0) shows it; palm-down play (0.6-0.76) not
+const WRIST_FACE_ON = 0.8, WRIST_FACE_OFF = 0.65;
 const WRIST_ARM_T = 0.25;                 // s the button must be visible before it can be pressed
 const WRIST_MAX_SPEED = 1.0;              // m/s: a fast-moving wrist hides the button (no accidental hits)
 const WRIST_FADE_IN = 8, WRIST_FADE_OUT = 10;
 const WRIST_HIT_R = 0.026;                // m lateral radius that counts as a hit (disc + forgiveness)
 const WRIST_PRESS_Z = 0.006, WRIST_REARM_Z = 0.025, WRIST_HOVER_Z = 0.08, WRIST_HOVER_R = 0.05;
 const WRIST_COOLDOWN = 0.6;
-const WRIST_BLOCK_DIST = 0.12;
+const WRIST_BLOCK_DIST = 0.12;            // m: a POINTING fingertip this close to the button blocks that hand's holds
+const WRIST_BLOCK_NEAR = 0.06;            // m: any fingertip this close does
+const WRIST_INTRO_COUNT = 3;              // the first sightings per session pulse the button ...
+const WRIST_INTRO_PULSES = 3;             // ... this many times
+const WRIST_INTRO_DELAY = 0.2, WRIST_INTRO_GAP = 0.5;   // s before the first pulse, between pulses
 const RO_WRIST = 1010;                    // after the hands: the glowing disc sits on top of the wrist
 
 /* ---- item kinds (GLSL uses the same numbers) ---- */
 const K_LABEL = 0, K_LOGO = 1, K_MODE = 2, K_THEME = 3, K_TOGGLE = 4, K_ACTION = 5, K_CLOSE = 6;
 const ATLAS_W = 1024, ATLAS_GUTTER = 6;
+// Atlas texels per logical px: the 0.40 m panel at ~0.42 m covers ~51° (~1000-1300 px on a Quest), so 1.5× (1536 texels
+// across) is plenty with mipmaps + anisotropy, and uploads / holds 44% less than the default 2×.
+const ATLAS_SCALE = 1.5;
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -98,6 +121,12 @@ const finVec = (p) => p && fin(p.x) && fin(p.y) && fin(p.z);
 const easeOutBack = (t) => { const c = 1.6; const u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
 const easeOutCubic = (t) => 1 - (1 - t) * (1 - t) * (1 - t);
 const usableHand = (h) => !!h && h.present && (h.source === 'hand' || h.source === 'synthetic' || h.source === 'controller');
+function hasMenuEvent(h) {           // a controller's X / Y or A / B this frame (hands.js 'menu' event)
+  const ev = h && h.events;
+  if (!ev) return false;
+  for (let k = 0; k < ev.length; k++) if (ev[k] && ev[k].type === 'menu') return true;
+  return false;
+}
 
 const _v = new THREE.Vector3();
 const _e = new THREE.Euler();
@@ -128,14 +157,18 @@ function buildLayout() {
     { id: 'autoreform', kind: K_TOGGLE, label: 'Auto-reform', icon: iconAutoReform },
     { id: 'reform', kind: K_ACTION, label: 'Reform', icon: iconReform },
     { id: 'recenter', kind: K_ACTION, label: 'Recenter', icon: iconRecenter },
-    { id: 'exit', kind: K_ACTION, label: 'Exit VR', icon: iconExit },
+    { id: 'exit', kind: K_ACTION, label: 'Exit', icon: iconExit, warn: 1 },     // (right in VR and in MR)
   ];
   const bw = (PANEL_PX_W - 2 * PAD - 4 * 16) / 5;
   bottom.forEach((b, i) => items.push({
-    id: b.id, kind: b.kind, x: PAD + i * (bw + 16), y: 584, w: bw, h: 108, r: 24,
+    id: b.id, kind: b.kind, x: PAD + i * (bw + 16), y: 584, w: bw, h: 108, r: 24, warn: b.warn || 0,
     draw: (c, w, h) => drawBottomFace(c, b, w, h),
   }));
-  for (const it of items) { it.r = it.r || 0; it.oy = it.oy || 0; }
+  // The Exit button's "Tap again to exit" face: a second instance over it (not a button of its own). The shader
+  // crossfades the two with uWarn (warn 1 = the normal face, 2 = this one), so arming Exit redraws nothing.
+  const ex = items[items.length - 1];
+  items.push({ id: 'exit-confirm', kind: K_ACTION, overlay: true, warn: 2, x: ex.x, y: ex.y, w: ex.w, h: ex.h, r: ex.r, draw: drawExitConfirm });
+  for (const it of items) { it.r = it.r || 0; it.oy = it.oy || 0; it.warn = it.warn || 0; }
   packAtlas(items);
   return items;
 }
@@ -314,6 +347,27 @@ function drawBottomFace(ctx, b, w, h) {
   ctx.fillStyle = WHITE;
   fitFont(ctx, b.label, w - 20, 600, 22, FONT_BODY, 15);
   drawSpaced(ctx, b.label, w / 2, 90, 0.3, 'center');
+}
+
+// Exit, armed by a first poke: red glass, "Tap again / to exit" (the red does not follow the theme: it is a warning)
+function drawExitConfirm(ctx, w, h) {
+  roundRect(ctx, 1.5, 1.5, w - 3, h - 3, 24);
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, 'rgba(255,70,80,0.42)');
+  g.addColorStop(1, 'rgba(200,20,40,0.30)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255,150,155,0.85)';
+  ctx.stroke();
+  iconExit(ctx, w / 2, 32, 1);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = WHITE;
+  fitFont(ctx, 'Tap again', w - 20, 700, 22, FONT_BODY, 15);
+  drawSpaced(ctx, 'Tap again', w / 2, 74, 0.3, 'center');
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  fitFont(ctx, 'to exit', w - 20, 500, 18, FONT_BODY, 13);
+  drawSpaced(ctx, 'to exit', w / 2, 96, 0.3, 'center');
 }
 
 function drawClose(ctx, w, h) {
@@ -550,19 +604,24 @@ void main() {
 const BTN_VERT = /* glsl */`
 attribute vec4 aRect;     // panel px: x, y (top-left, y down), w, h
 attribute vec4 aAtlas;    // atlas uv of the face: u0, v0 (top), u1, v1 (bottom)
-attribute vec4 aShape;    // kind, corner radius px, shape centre y offset px, unused
+attribute vec4 aShape;    // kind, corner radius px, shape centre y offset px, warn (0 -, 1 Exit, 2 "Tap again")
 attribute vec4 aState;    // hover, press (+ sunk / - lifted), flash, selected (animated 0..1)
 uniform vec2 uPanelPx;
 uniform vec2 uPanelM;
 uniform float uMargin;
 uniform float uSink;
 uniform float uLift;
+uniform float uWarn;      // 0 .. 1: Exit armed (its "Tap again to exit" face shows)
 varying vec2 vLocal;
 varying vec2 vHalf;
 varying vec4 vAtlas;
 varying vec4 vShape;
 varying vec4 vState;
+varying float vVis;
 void main() {
+  // the Exit button's two faces crossfade; a face at zero is collapsed (no fragments)
+  vVis = aShape.w < 0.5 ? 1.0 : (aShape.w < 1.5 ? 1.0 - uWarn : uWarn);
+  if (vVis < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float m = aShape.x > 0.5 ? uMargin : 0.0;
   vHalf = 0.5 * aRect.zw;
   vec2 c = aRect.xy + vHalf;
@@ -588,9 +647,11 @@ varying vec2 vHalf;
 varying vec4 vAtlas;
 varying vec4 vShape;
 varying vec4 vState;
+varying float vVis;
 ${GLSL_SDF}
 void main() {
   float kind = vShape.x;
+  vec3 accent = vShape.w > 1.5 ? vec3(1.0, 0.24, 0.28) : uAccent;   // the armed Exit glows red
   float hover = vState.x, press = vState.y, flash = vState.z, sel = vState.w;
   bool interactive = kind > 1.5;
   float s = interactive ? 1.0 + uHoverScale * hover - uPressScale * press : 1.0;
@@ -618,17 +679,17 @@ void main() {
     // selected mode / action: accent glass fill + border under the face content
     if (abs(kind - 2.0) < 0.5) {
       float g = mix(0.34, 0.12, clamp(f.y, 0.0, 1.0)) * sel;
-      vec4 fill = vec4(uAccent * g, g) * inside;
+      vec4 fill = vec4(accent * g, g) * inside;
       col = fill + col * (1.0 - fill.a);
       float border = (1.0 - smoothstep(1.2, 1.2 + aa, abs(d + 1.6))) * sel;
-      col.rgb += uAccent * border * 0.95;
+      col.rgb += accent * border * 0.95;
       col.a = max(col.a, border * 0.9);
     }
   }
   col = tex + col * (1.0 - tex.a);
 
   if (interactive) {
-    vec3 hi = mix(vec3(1.0), uAccent, 0.6);
+    vec3 hi = mix(vec3(1.0), accent, 0.6);
     // sunk: the face falls into shadow from its top edge, and the socket's lit rim shows around it
     float p01 = clamp(press * 2.0, 0.0, 1.0);
     float shade = p01 * inside * (0.16 + 0.34 * exp(d / 7.0)) * (0.6 + 0.4 * (1.0 - clamp(f.y, 0.0, 1.0)));
@@ -643,14 +704,14 @@ void main() {
       float ring = (1.0 - smoothstep(1.6, 1.6 + aa, abs(rr - (vShape.y + 7.0)))) * sel;
       col.rgb += vec3(1.0) * ring * 0.95;
       col.a = max(col.a, ring * 0.95);
-      col.rgb += uAccent * exp(-abs(rr - (vShape.y + 7.0)) / 7.0) * 0.45 * sel;
+      col.rgb += accent * exp(-abs(rr - (vShape.y + 7.0)) / 7.0) * 0.45 * sel;
     }
     if (isToggle) {
       // on/off pill in the top-right corner; the knob slides with sel
       vec2 pc = vec2(vHalf.x - 34.0, -vHalf.y + 22.0);
       float dp = sdRoundRect(q - pc, vec2(19.0, 10.5), 10.5) * s;
       float pill = 1.0 - smoothstep(-aa, aa, dp);
-      vec3 pillC = mix(vec3(0.16, 0.17, 0.24), uAccent * 0.95, sel);
+      vec3 pillC = mix(vec3(0.16, 0.17, 0.24), accent * 0.95, sel);
       col = vec4(pillC, 1.0) * pill * 0.95 + col * (1.0 - pill * 0.95);
       float edge = (1.0 - smoothstep(0.6, 0.6 + aa, abs(dp + 0.6))) * (1.0 - sel);
       col.rgb += vec3(0.35) * edge;
@@ -664,15 +725,15 @@ void main() {
     float rim = 1.0 - smoothstep(0.0, 1.0 + aa, abs(d + 0.9));
     float outer = step(0.0, d) * pow(1.0 - clamp(d / uMargin, 0.0, 1.0), 2.2);
     float glowI = hover * 0.55 + flash * 1.1 + (isTheme ? 0.0 : 0.18 * sel);
-    col.rgb += uAccent * outer * glowI;
+    col.rgb += accent * outer * glowI;
     col.rgb += hi * rim * (hover * 0.7 + flash * 0.8);
-    col.rgb += uAccent * inside * (flash * 0.32 + hover * 0.05);
+    col.rgb += accent * inside * (flash * 0.32 + hover * 0.05);
   } else if (kind > 0.5) {
     // the logo: a soft accent halo behind the mark
     float r = length(vLocal - vec2(-vHalf.x + 50.0, 0.0));
-    col.rgb += uAccent * exp(-r / 26.0) * 0.55 * (1.0 - tex.a * 0.6);
+    col.rgb += accent * exp(-r / 26.0) * 0.55 * (1.0 - tex.a * 0.6);
   }
-  gl_FragColor = col * (uOpacity * uContent);
+  gl_FragColor = col * (uOpacity * uContent * vVis);
 }`;
 
 const RING_VERT = /* glsl */`
@@ -776,9 +837,13 @@ export class Menu {
     this.time = 0;
 
     this.items = buildLayout();
-    this.buttonItems = this.items.filter((it) => it.kind >= K_MODE);
+    this.buttonItems = this.items.filter((it) => it.kind >= K_MODE && !it.overlay);
     this.byId = Object.create(null);
     for (const it of this.items) this.byId[it.id] = it;
+    this.exitItem = this.byId.exit;
+    this.exitOverlay = this.byId['exit-confirm'];   // mirrors the Exit button's animation state
+    this.exitT = 0;                // s left for the second poke on Exit (> 0 = armed)
+    this.warnA = 0;                // animated 0..1 (uWarn)
     this.buttons = Object.create(null);
     for (const it of this.buttonItems) {
       const x0 = it.x / PX_PER_M - PANEL_W / 2, x1 = (it.x + it.w) / PX_PER_M - PANEL_W / 2;
@@ -824,7 +889,7 @@ export class Menu {
 
     // atlas + buttons batch
     const atlasH = Math.max(...this.items.map((it) => it.ay + it.h)) + ATLAS_GUTTER;
-    this.atlas = makeCanvasTexture(ATLAS_W, atlasH);
+    this.atlas = makeCanvasTexture(ATLAS_W, atlasH, ATLAS_SCALE);
     this.atlasH = atlasH;
     this._drawAtlas();
     this._unfont = onFontsReady(() => this._drawAtlas());
@@ -841,7 +906,7 @@ export class Menu {
       it.index = i;
       rect.set([it.x, it.y, it.w, it.h], i * 4);
       atl.set([it.ax / ATLAS_W, 1 - it.ay / atlasH, (it.ax + it.w) / ATLAS_W, 1 - (it.ay + it.h) / atlasH], i * 4);
-      shape.set([it.kind, it.r, it.oy, 0], i * 4);
+      shape.set([it.kind, it.r, it.oy, it.warn], i * 4);
     });
     g.setAttribute('aRect', new THREE.InstancedBufferAttribute(rect, 4));
     g.setAttribute('aAtlas', new THREE.InstancedBufferAttribute(atl, 4));
@@ -856,7 +921,7 @@ export class Menu {
       uMargin: { value: MARGIN_PX },
       uSink: { value: SINK_M }, uLift: { value: LIFT_M },
       uPressScale: { value: PRESS_SCALE }, uHoverScale: { value: HOVER_SCALE },
-      uContent: { value: 0 },
+      uContent: { value: 0 }, uWarn: { value: 0 },
     });
     this.btns = new THREE.Mesh(g, this.btnMat);
     this.btns.renderOrder = RO_PANEL + 1;
@@ -894,12 +959,16 @@ export class Menu {
     this.wristMesh.visible = false;
     this.object.add(this.wristMesh);
     this.wrist = { visible: false, x: 0, y: 0, z: 0, hand: -1 };
-    this._w = { hand: -1, vis: 0, on: false, onT: 0, armed: false, cool: 0, prox: 0, pulse: 0, ox: 0, oy: 0, oz: 0 };
+    this._w = { hand: -1, vis: 0, on: false, onT: 0, armed: false, cool: 0, prox: 0, pulse: 0, ox: 0, oy: 0, oz: 0,
+      was: false, introN: 0, introT: 0 };
+    this._introLeft = WRIST_INTRO_COUNT;   // sightings (this session = this page) that still get the intro pulses
 
     // poke state per hand
     this.hover = [null, null];
-    this._poke = [0, 1].map(() => ({ armed: false, lz: 1, lx: 0, ly: 0, seen: false, hoverItem: null, blockT: 0, using: false }));
+    this._poke = [0, 1].map(() => ({ armed: false, lz: 1, lx: 0, ly: 0, seen: false, hoverItem: null, blockT: 0, using: false, dwellItem: null, dwellT: 0 }));
     this.cool = 0;
+    this.ctlCool = 0;
+    this._side = 1;                // which side the panel opens toward: +1 right (the default poking hand), -1 left
     this.anim = 0;                 // 0 closed .. 1 open
     this.animDir = 0;              // +1 opening, -1 closing
     this.sheen = 0;
@@ -952,6 +1021,7 @@ export class Menu {
     this.isOpen = false;
     this.animDir = -1;
     this.autoCloseT = -1;
+    this.exitT = 0;
     this.hover[0] = this.hover[1] = null;
     this._ui('close');
   }
@@ -990,7 +1060,7 @@ export class Menu {
       default:
         if (id === 'reform') { call(cb.onReform); if (this.autoClose && this.isOpen) this.autoCloseT = AUTO_CLOSE_ACTION; }
         else if (id === 'recenter') { call(cb.onRecenter); if (this.autoClose && this.isOpen) this.autoCloseT = AUTO_CLOSE_ACTION; }
-        else if (id === 'exit') { this.close(); call(cb.onExit); }
+        else if (id === 'exit') { this.exitT = 0; this.close(); call(cb.onExit); }
     }
     return true;
   }
@@ -1047,6 +1117,21 @@ export class Menu {
     if (this.isOpen) this.sheen = Math.min(1, this.sheen + dt / SHEEN_T);
     if (this.autoCloseT > 0) { this.autoCloseT -= dt; if (this.autoCloseT <= 0) { this.autoCloseT = -1; this.close(); } }
     this.cool = Math.max(0, this.cool - dt);
+    // Exit armed by a first poke: it waits EXIT_CONFIRM_T for the second one
+    if (this.exitT > 0) this.exitT = Math.max(0, this.exitT - dt);
+    this.warnA += ((this.exitT > 0 ? 1 : 0) - this.warnA) * (1 - Math.exp(-dt * 14));
+    if (this.warnA < 0.002 && this.exitT <= 0) this.warnA = 0;
+    this.btnMat.uniforms.uWarn.value = this.warnA;
+
+    // controllers: X / Y or A / B arrive as a 'menu' event (hands.js): open, re-summon or close like the wrist button,
+    // with the panel toward the other hand
+    this.ctlCool = Math.max(0, this.ctlCool - dt);
+    const cm0 = hasMenuEvent(H0), cm1 = hasMenuEvent(H1);
+    if ((cm0 || cm1) && this.ctlCool <= 0) {
+      this.ctlCool = CTL_COOLDOWN;
+      this._side = cm1 && !cm0 ? -1 : 1;
+      this._wristAction();
+    }
 
     // blocked: recomputed every frame (the Menu owns it)
     const blk0 = this._pokeHand(0, H0, dt);
@@ -1064,14 +1149,17 @@ export class Menu {
     if (a && typeof a.ui === 'function') { try { a.ui(type); } catch (e) { /* audio must never break the UI */ } }
   }
 
-  // Spawn the panel in front of the head (flat forward), below the eyes, facing the eyes.
+  // Spawn the panel in front of the head (flat forward), just below the eyes and a little toward the poking hand,
+  // facing the eyes: the blob (≈0.3 m below the eyes) stays visible under it, and the arm reaching for the
+  // buttons does not cross it.
   _place() {
     const h = this.head, f = this.headFwd;
     let fx = f.x, fz = f.z;
     const fl = Math.hypot(fx, fz);
     if (fl < 1e-3) { fx = -Math.sin(this.panel.rotation.y || 0); fz = -Math.cos(this.panel.rotation.y || 0); }
     else { fx /= fl; fz /= fl; }
-    const px = h.x + fx * SPAWN_DIST, py = h.y - SPAWN_DROP, pz = h.z + fz * SPAWN_DIST;
+    const side = SPAWN_SIDE * (this._side < 0 ? -1 : 1);   // right of the gaze = (-fz, 0, fx)
+    const px = h.x + fx * SPAWN_DIST - fz * side, py = h.y - SPAWN_DROP, pz = h.z + fz * SPAWN_DIST + fx * side;
     this.panel.position.set(px, py, pz);
     const yaw = Math.atan2(h.x - px, h.z - pz);
     const tilt = Math.atan2(h.y - py, Math.hypot(h.x - px, h.z - pz));
@@ -1113,7 +1201,7 @@ export class Menu {
     P.hoverItem = null;
     P.using = false;
     const active = this.isOpen && this.anim >= MIN_OPEN_TO_POKE && usableHand(h) && finVec(h.indexTip);
-    if (!active) { P.seen = false; P.armed = false; this._ringOff(ring); return P.blockT > 0 && this.isOpen; }
+    if (!active) { P.seen = false; P.armed = false; P.dwellItem = null; P.dwellT = 0; this._ringOff(ring); return P.blockT > 0 && this.isOpen; }
     const t = h.indexTip;
     const pp = this.panel.position;
     const dx = t.x - pp.x, dy = t.y - pp.y, dz = t.z - pp.z;
@@ -1134,9 +1222,14 @@ export class Menu {
       const cx = P.lx + (lx - P.lx) * k, cy = P.ly + (ly - P.ly) * k;
       const it = this._hit((cx + PANEL_W / 2) * PX_PER_M, (PANEL_H / 2 - cy) * PX_PER_M);
       P.armed = false;
-      if (it && this.cool <= 0) {
-        const origin = { x: t.x, y: t.y, z: t.z };
-        this.press(it.id, origin);
+      // a deliberate poke only: not a fist / held ball or a curled index finger reaching through, not a fast swipe,
+      // and the fingertip has hovered this same button for a moment
+      const v = h.indexTipVel;
+      const approach = finVec(v) ? -(v.x * this.ez.x + v.y * this.ez.y + v.z * this.ez.z) : 0;
+      const finger = !h.hold && !(h.fingers && h.fingers[0] < POKE_INDEX_MIN) && approach <= POKE_MAX_SPEED;
+      if (it && this.cool <= 0 && finger && P.dwellItem === it && P.dwellT >= POKE_DWELL) {
+        if (it.id === 'exit' && !(this.exitT > 0)) this._armExit();   // two-step: "Tap again to exit"
+        else this.press(it.id, { x: t.x, y: t.y, z: t.z });
         this._ripple((cx + PANEL_W / 2) * PX_PER_M, (PANEL_H / 2 - cy) * PX_PER_M);
       }
     } else if (lz < PRESS_Z) P.armed = false;
@@ -1145,6 +1238,7 @@ export class Menu {
     if (overPanel && lz < HOVER_Z && lz > BEHIND_MAX) {
       P.using = true;
       const it = this._hit(px, py);
+      if (it === P.dwellItem) P.dwellT += dt; else { P.dwellItem = it; P.dwellT = 0; }
       if (it) {
         this.hover[i] = it.id;
         P.hoverItem = it;
@@ -1161,11 +1255,22 @@ export class Menu {
       this.ringCArr[ri] = 0.3 + 0.7 * (1 - z01);
       this.ringCArr[ri + 1] = it ? 0.85 : 0.0;
       this.ringCArr[ri + 2] = clamp01(1 - lz / (HOVER_Z * 0.45));
-    } else this._ringOff(ring);
+    } else { P.dwellItem = null; P.dwellT = 0; this._ringOff(ring); }
     if (this.hover[i] && this.hover[i] !== prevHover && this.hover[i] !== this.hover[1 - i]) this._ui('hover');
 
     P.lx = lx; P.ly = ly; P.lz = lz; P.seen = true;
     return P.blockT > 0;
+  }
+
+  // First poke on Exit: it turns red and reads "Tap again to exit" for EXIT_CONFIRM_T (menu.press('exit') stays
+  // immediate). Feels like a press (depress + flash), without leaving.
+  _armExit() {
+    const it = this.exitItem;
+    it.flash = 1; it.hold = PRESS_HOLD; it.pressV += PRESS_VEL;
+    this.cool = COOLDOWN;
+    this.exitT = EXIT_CONFIRM_T;
+    this.autoCloseT = -1;
+    this._ui('toggle');
   }
 
   _ringOff(i) {
@@ -1230,7 +1335,8 @@ export class Menu {
       const lz = rx * _bz.x + ry * _bz.y + rz * _bz.z;
       const lat = Math.hypot(rx - _bz.x * lz, ry - _bz.y * lz, rz - _bz.z * lz);
       const dist = Math.hypot(rx, ry, rz);
-      if (dist < WRIST_BLOCK_DIST) blockHand = pi;
+      // the poking hand's holds are blocked only when it is clearly going for the button
+      if (dist < WRIST_BLOCK_NEAR || (Pk.pointing && dist < WRIST_BLOCK_DIST)) blockHand = pi;
       if (lz > WRIST_REARM_Z && lat < WRIST_HOVER_R) W.armed = true;
       if (lz < WRIST_HOVER_Z && lz > -0.03 && lat < WRIST_HOVER_R) prox = clamp01(1 - Math.max(lz, 0) / WRIST_HOVER_Z) * clamp01(1.4 - lat / WRIST_HOVER_R);
       if (W.armed && lz < WRIST_PRESS_Z) {
@@ -1238,12 +1344,24 @@ export class Menu {
         if (lz > -0.03 && lat < WRIST_HIT_R && W.onT >= WRIST_ARM_T && W.cool <= 0) {
           W.cool = WRIST_COOLDOWN;
           W.pulse = 1;
+          W.introN = 0;
           this._ui('press');
+          this._side = W.hand === 1 ? -1 : 1;   // the panel opens toward the poking hand
           this._wristAction();
         }
       }
     } else W.armed = false;
     W.prox += (prox - W.prox) * (1 - Math.exp(-dt * 18));
+    // the first few times it appears, the button pulses (three pings and a soft chime) so it gets noticed
+    if (want && !W.was && this._introLeft > 0) { this._introLeft--; W.introN = WRIST_INTRO_PULSES; W.introT = WRIST_INTRO_DELAY; }
+    W.was = want;
+    if (W.introN > 0) {
+      if (!want) W.introN = 0;
+      else if ((W.introT -= dt) <= 0) {
+        if (W.introN === WRIST_INTRO_PULSES) this._ui('hover');
+        W.pulse = 1; W.introN--; W.introT = WRIST_INTRO_GAP;
+      }
+    }
 
     const vis = W.vis;
     this.wristMesh.visible = vis > 0.003;
@@ -1329,6 +1447,8 @@ export class Menu {
       const o = it.index * 4;
       a[o] = it.hover; a[o + 1] = it.press; a[o + 2] = it.flash; a[o + 3] = it.sel;
     }
+    const ex = this.exitItem, ov = this.exitOverlay;
+    if (ex && ov) { const o = ov.index * 4; a[o] = ex.hover; a[o + 1] = ex.press; a[o + 2] = ex.flash; a[o + 3] = ex.sel; }
     this.stateAttr.needsUpdate = true;
   }
 

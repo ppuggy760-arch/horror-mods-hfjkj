@@ -27,6 +27,11 @@ const STREAK_T = 0.03;           // seconds of motion captured by a velocity str
 const STREAK_V0 = 0.42;          // m/s: streaks start above this speed
 const STREAK_MAX = 0.1;          // m: longest streak
 const NEAR_FADE0 = 0.09, NEAR_FADE1 = 0.3;    // m from the eye: halos fade out when an orb is this close
+// Fill-rate caps (halos and streaks are sized in metres, so an orb right in front of the eye would cover a big
+// part of the view at a fraction of its brightness): halo radius <= this × eye distance (but never below
+// HALO_CAP_MIN orb radii), streak <= this × eye distance. No effect on orbs beyond ~0.5 m (streaks ~0.65 m).
+const HALO_CAP = 0.06, HALO_CAP_MIN = 1.4, STREAK_CAP = 0.15;
+const HELD_HALO = 0.7;           // halo radius of orbs in a held ball (the palm glow + disc already light it)
 
 /* ---- tunables: shading ---- */
 const KEY_DIR = [-0.38, 0.82, 0.43];   // world direction TO the key light (above, a bit left, behind the player)
@@ -45,8 +50,11 @@ const AURA_SIZE = 2.7;           // blob aura radius in blob radii
 const AURA_GAIN = 0.3;           // aura brightness (× average orb colour × theme glow)
 const AURA_N0 = 60, AURA_N1 = 220;      // the aura fades in with this many resting orbs in the blob
 const AURA_R0 = 0.3, AURA_R1 = 0.16;    // ... and out when the blob is looser than this radius (m)
-const CROWD_HELD = 0.5;          // halo strength of orbs packed in a held ball ...
+const AURA_OFF = 0.02;           // fading out (target 0) below this strength: hidden at once (it is invisible by then)
+const WARM_DRAWS = 3;            // first draws: the aura is drawn as a degenerate quad so its GL state exists up front
+const CROWD_HELD = 0.9;          // halo strength of orbs packed in a held ball (their halos are smaller: HELD_HALO) ...
 const CROWD_SLOW = 0.8;          // ... of slow free orbs (resting blob) ...
+const CROWD_CONSUMING = 0.7;     // ... of orbs being swallowed ...
 const CROWD_V0 = 0.3, CROWD_V1 = 1.5;   // ... rising to 1 for orbs flying faster than CROWD_V1 m/s
 const KICK_JUMP = 0.12;          // glow rise per frame that counts as a hit ...
 const KICK_GAIN = 1.6;           // ... kick = rise * gain (<= 1)
@@ -262,7 +270,7 @@ const HALO_VS = /* glsl */`
 attribute vec4 aOffset;
 attribute vec4 aColor;
 attribute float aGlow;
-attribute vec4 aVel;      // xyz velocity (m/s), w = per-orb halo strength (crowding)
+attribute vec4 aVel;      // xyz velocity (m/s), w = per-orb halo strength (crowding; negative = held orb)
 uniform float uGain;
 varying vec3 vQ;          // quad-local metres: x along the streak axis (0 = orb, < 0 = trail), y across
 varying vec4 vShape;      // x halo radius, y orb radius, z streak length, w trail brightness
@@ -284,6 +292,11 @@ void main() {
   float g = clamp(aGlow, 0.0, 3.0);
   float hr = rad * (${HALO_R.toFixed(3)} + ${HALO_GROW.toFixed(3)} * g);
   float len = clamp((sp - ${STREAK_V0.toFixed(3)}) * ${STREAK_T.toFixed(4)}, 0.0, ${STREAK_MAX.toFixed(3)});
+  float crowd = abs(aVel.w);
+  if (aVel.w < 0.0) hr *= ${HELD_HALO.toFixed(3)};                 // held ball: smaller halos
+  // fill-rate cap relative to the eye distance (only orbs closer than ~0.5 m, streaks ~0.65 m, are affected)
+  hr = min(hr, max(rad * ${HALO_CAP_MIN.toFixed(3)}, dist * ${HALO_CAP.toFixed(3)}));
+  len = min(len, dist * ${STREAK_CAP.toFixed(3)});
   float lx = position.x > 0.0 ? hr : -(hr + len);
   float ly = position.y * hr;
   vec3 p = c - dir * (rad * ${HALO_PULL.toFixed(3)}) + ax * lx + bx * ly;
@@ -291,17 +304,21 @@ void main() {
   float near = smoothstep(${NEAR_FADE0.toFixed(3)}, ${NEAR_FADE1.toFixed(3)}, dist);
   float speedGlow = min(sp * ${HALO_SPEED.toFixed(3)}, ${HALO_SPEED_MAX.toFixed(3)});
   float gh = g / (1.0 + 0.3 * g);                   // soft-compress high glow: many hot halos must not sum to white
-  float inten = (aColor.a * ${HALO_BASE.toFixed(3)} + gh * ${HALO_GLOW.toFixed(3)} * 1.3 + speedGlow) * near * uGain * aVel.w;
+  float inten = (aColor.a * ${HALO_BASE.toFixed(3)} + gh * ${HALO_GLOW.toFixed(3)} * 1.3 + speedGlow) * near * uGain * crowd;
   // trail body ~ the orb's own brightness spread over the streak (motion-blur energy), relative to inten
   float spread = pow((2.0 * rad) / max(2.0 * rad + len, 1e-6), 0.7);
   float body = (${TRAIL.toFixed(3)} * aColor.a + ${TRAIL_GLOW.toFixed(3)} * g) * spread * near * uGain;
-  vShape = vec4(hr, max(rad, 1e-5), len, body / max(inten, 1e-4));
+  vShape = vec4(hr, max(rad, 1e-4), len, body / max(inten, 1e-4));   // (1e-4: still a normal fp16 number)
   vCol = aColor.rgb * inten;
-  if (rad <= 0.0) p = c;                 // hidden orb: degenerate quad
+  // hidden orb, or one already dimmed to nothing (near fade, crowding): degenerate quad, no fill cost
+  if (rad <= 0.0 || inten + body < 0.002) p = c;
   gl_Position = projectionMatrix * vec4(p, 1.0);
 }`;
 
+// Additive FX layers shade at mediump (fp16 on Quest): this math works on quad-local metres (<= ~0.25) and
+// normalised radii. The statement follows three's highp prefix, so tone mapping / colour-space helpers stay highp.
 const HALO_FS = /* glsl */`
+precision mediump float;
 varying vec3 vQ;
 varying vec4 vShape;
 varying vec3 vCol;
@@ -344,6 +361,7 @@ void main() {
   gl_Position = projectionMatrix * vec4(uAuraGain > 0.0 && dist > uAura.w * 1.5 ? p : c, 1.0);
 }`;
 const AURA_FS = /* glsl */`
+precision mediump float;
 uniform vec3 uAuraCol;
 varying vec2 vUv;
 void main() {
@@ -484,6 +502,10 @@ export class OrbsView {
     this.aura.renderOrder = 19;
     this.aura.visible = false;
     this._auraK = 0;
+    // GPU warm-up: the aura's first draws happen on the landing page (as a degenerate quad, gain 0), not in the
+    // middle of play. Counted in real draws, so frames stepped without rendering do not use it up.
+    this._warm = WARM_DRAWS;
+    this.aura.onAfterRender = () => { if (this._warm > 0) this._warm--; };
 
     this.object = new THREE.Group();
     this.object.name = 'OrbsView';
@@ -663,14 +685,14 @@ export class OrbsView {
       // dimmer; fast, scattered orbs get the full glow (comets after a blast).
       let crowd;
       if (st === ST_HELD) {
-        crowd = CROWD_HELD;
+        crowd = -CROWD_HELD;                    // (the sign tells the halo shader: held, smaller halo)
         // held balls spin fast; streak them less so the ball reads as a solid glowing mass
         ux *= 0.6; uy *= 0.6; uz *= 0.6;
       } else {
         const sp = Math.sqrt(ux * ux + uy * uy + uz * uz);
         const t = sp <= CROWD_V0 ? 0 : sp >= CROWD_V1 ? 1 : (sp - CROWD_V0) / (CROWD_V1 - CROWD_V0);
         crowd = CROWD_SLOW + (1 - CROWD_SLOW) * t * t * (3 - 2 * t);
-        if (st === ST_CONSUMING) crowd = 0.7;
+        if (st === ST_CONSUMING) crowd = CROWD_CONSUMING;
       }
       vel[k4] = ux; vel[k4 + 1] = uy; vel[k4 + 2] = uz; vel[k4 + 3] = crowd;
     }
@@ -686,8 +708,8 @@ export class OrbsView {
   _updateAura(dt) {
     const s = this.sim, C = s.centroid;
     let rb = s.blobRadius;
-    if (!C || !(rb > 0) || !Number.isFinite(C.x + C.y + C.z)) { this.aura.visible = false; return; }
-    rb = Math.min(rb, 0.4);
+    if (!C || !(rb > 0) || !Number.isFinite(C.x + C.y + C.z)) { this._hideAura(); return; }
+    rb = Math.min(rb, 0.4);                             // orbs within 1.25 × this count toward the aura
     const r2 = (rb * 1.25) * (rb * 1.25), n = this.n, col = this._col, st = s.state;
     let cnt = 0, cr = 0, cg = 0, cb = 0;
     for (let i = 0; i < n; i++) {
@@ -701,13 +723,23 @@ export class OrbsView {
     }
     const target = cnt > 0 ? smoothstep(AURA_N0, AURA_N1, cnt) * smoothstep(AURA_R0, AURA_R1, rb) : 0;
     this._auraK += (target - this._auraK) * (1 - Math.exp(-4 * dt));   // ease, never pops
+    // fading out and almost gone: stop drawing now, not after another 1-2 s of a big, nearly black quad
+    if (target === 0 && this._auraK < AURA_OFF) this._auraK = 0;
     const k = this._auraK * AURA_GAIN * this._hu.uGain.value;
-    this.aura.visible = k > 0.002;
-    if (!this.aura.visible) return;
-    const inv = k / Math.max(cnt, 1);
-    this._au.uAura.value.set(C.x, C.y, C.z, rb);
+    if (!(k > 0.002 && cnt > 0)) { this._hideAura(); return; }   // (no orbs counted = black: nothing to draw)
+    this.aura.visible = true;
+    const inv = k / cnt;
+    // the aura only exists for blobs tighter than AURA_R0 (target 0 beyond), so size it from at most that
+    this._au.uAura.value.set(C.x, C.y, C.z, Math.min(rb, AURA_R0));
     this._au.uAuraCol.value.set(cr * inv, cg * inv, cb * inv);
     this._au.uAuraGain.value = 1;
+  }
+
+  /** Aura off; during the first draws it stays in the draw list as a degenerate quad (gain 0) to warm up. */
+  _hideAura() {
+    const warm = this._warm > 0;
+    this.aura.visible = warm;
+    if (warm) this._au.uAuraGain.value = 0;
   }
 
   /** Displayed linear colour of orb i (for FX that want to match an orb), written into `out` (array-like). */

@@ -9,6 +9,9 @@ sound is a real CC0 recording.
 
 ## Layout
 
+`vr/` is a separate game, ORBHOLE (hand-tracked WebXR, three.js, served at `/vr/`). It has its own
+`vr/CLAUDE.md`, `package.json` and tests; nothing below applies to it, and it shares no code with Scooter Mayhem.
+
 - `index.html` — the whole game: HTML, CSS and one inline `<script>` (about 3,100 lines). No build step.
 - `vendor/planck.min.js` — planck.js 1.4.2 (a JavaScript port of Box2D), MIT, see `vendor/LICENSE-planck.txt`.
 - `assets/bg/*.jpg` — one photo panorama strip per theme; `assets/tex/*.jpg` — 512 px photo textures.

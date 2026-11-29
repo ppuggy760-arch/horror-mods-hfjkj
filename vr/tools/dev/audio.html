@@ -62,6 +62,8 @@ const shots = {
   'combo ×30': () => { for (let i = 0; i < 30; i++) setTimeout(() => live.pop(0.1, 1.2, -0.2, i + 1, i % 6 === 5), i * 80); },
   spawn: () => { const p = rp(); live.spawn(p.x, p.y, p.z); },
   grab: () => live.grab(anchor.x, anchor.y, anchor.z), drop: () => live.drop(anchor.x, anchor.y, anchor.z),
+  inhale: () => live.inhale(0.15, 1.15, -0.25), charged: () => live.charged(0.15, 1.15, -0.25),
+  'suspend 1 s': () => { live.setSuspended(true); setTimeout(() => live.setSuspended(false), 1000); },
 };
 for (const t of ['hover', 'press', 'open', 'close', 'mode', 'theme', 'toggle']) shots['ui ' + t] = () => live.ui(t);
 for (const [k, fn] of Object.entries(shots)) { const b = document.createElement('button'); b.textContent = k; b.onclick = fn; $('shots').appendChild(b); }
@@ -140,11 +142,12 @@ const SINGLES = [
   ['touch', (e) => e.touch(0.1, 1.15, -0.3, 1.5)], ['spawn', (e) => e.spawn(0, 1.25, -0.45)],
   ['pop', (e) => e.pop(0.05, 1.2, -0.25, 1, false)], ['pop special', (e) => e.pop(0.05, 1.2, -0.25, 8, true)],
   ['release', (e) => e.release(0, 1.1, -0.3, 150)], ['grab', (e) => e.grab(0.1, 1.1, -0.3)], ['drop', (e) => e.drop(0.1, 1.1, -0.3)],
+  ['inhale', (e) => e.inhale(0.15, 1.15, -0.25)], ['charged', (e) => e.charged(0.15, 1.15, -0.25)],
   ['ui hover', (e) => e.ui('hover')], ['ui press', (e) => e.ui('press')], ['ui mode', (e) => e.ui('mode')],
   ['boom small', (e) => e.boom(0, 1.15, -0.45, 0.35, 25)], ['boom max', (e) => e.boom(0, 1.15, -0.45, 1.5, 300)],
 ];
-// each event gets its own time slot (0.8 s, booms 2.6 s) so the windows never overlap
-const SINGLE_T = []; { let t = 0.4; for (const [k] of SINGLES) { SINGLE_T.push(t); t += k.startsWith('boom') ? 2.6 : 0.8; } SINGLE_T.push(t); }
+// each event gets its own time slot (0.8 s, the charge bell 1.8 s, booms 2.6 s) so the windows never overlap
+const SINGLE_T = []; { let t = 0.4; for (const [k] of SINGLES) { SINGLE_T.push(t); t += k.startsWith('boom') ? 2.6 : k === 'charged' ? 1.8 : 0.8; } SINGLE_T.push(t); }
 SCENES.singles = { dur: SINGLE_T[SINGLES.length] + 0.2, ambient: false, win: {},
   frame: (e, t, s) => SINGLES.forEach(([k, fn], i) => s.once(k, t >= SINGLE_T[i], () => fn(e))) };
 SINGLES.forEach(([k], i) => { SCENES.singles.win[k] = [SINGLE_T[i], SINGLE_T[i + 1]]; });
@@ -268,6 +271,54 @@ async function banks() {
   return { count, samples, seconds: +(samples / 48000).toFixed(2), worstEdge, worstFirst: +worstFirst.toFixed(5), nan, bakeMs: +eng.stats.bakeMs.toFixed(1), buildMs: +eng.stats.buildMs.toFixed(1), persistentNodes: eng.stats.persistentNodes, panners: eng.stats.panners };
 }
 
+// prebake(): the idle-time bake gives exactly the buffers init() would bake itself, and init() then bakes nothing
+async function prebake() {
+  const pre = new AudioEngine(), t0 = performance.now();
+  const okPre = await pre.prebake();
+  const wall = performance.now() - t0;
+  const ca = new OfflineAudioContext(2, 48000, 48000), cb = new OfflineAudioContext(2, 48000, 48000);
+  await pre.init({ context: ca, prebake: true });
+  const ref = new AudioEngine();
+  await ref.init({ context: cb });
+  const same = (x, y) => { if (!x || !y || x.length !== y.length || x.numberOfChannels !== y.numberOfChannels) return false;
+    for (let c = 0; c < x.numberOfChannels; c++) { const a = x.getChannelData(c), b = y.getChannelData(c); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; } return true; };
+  let diff = 0, count = 0;
+  for (const k of Object.keys(ref._banks)) ref._banks[k].forEach((b, i) => { count++; if (!same(b, pre._banks[k] && pre._banks[k][i])) diff++; });
+  const noise = same(pre._noise, ref._noise), ir = same(pre._ir, ref._ir);
+  const rng = pre._rand() === ref._rand() && pre._rand() === ref._rand();
+  // a prebake that has not finished is completed by init(); one at another rate is dropped and baked at the context's
+  const half = new AudioEngine(); half.prebake();
+  await half.init({ context: new OfflineAudioContext(2, 48000, 48000), prebake: true });
+  const other = new AudioEngine(); other.prebake(); await new Promise((r) => setTimeout(r, 30));
+  await other.init({ context: new OfflineAudioContext(2, 44100, 44100), prebake: true });
+  return { okPre, wallMs: +wall.toFixed(1), prebakeMs: +pre.stats.prebakeMs.toFixed(1), bakeMs: +pre.stats.bakeMs.toFixed(2), buildMs: +pre.stats.buildMs.toFixed(1),
+    refBakeMs: +ref.stats.bakeMs.toFixed(1), prebaked: pre.stats.prebaked, count, diff, noise, ir, rng,
+    halfOk: half.ready && half.stats.prebaked && half._banks.tick.length === 12, otherOk: other.ready && !other.stats.prebaked && other._noise.sampleRate === 44100 };
+}
+
+// clinks and ticks right after a boom are ducked: -6 dB held 0.2 s, then back with tau 0.5 s (per-voice gain)
+async function duck() {
+  const ctx = new OfflineAudioContext(2, 48000, 48000), e = new AudioEngine();
+  await e.init({ context: ctx, seed: 3, ambient: false });
+  const gainOf = (fn) => {
+    e._tok.fill(1e9); e._act.fill(0);
+    for (const v of e._voices) if (v.busy) e._reap(v);
+    fn();
+    const v = e._voices.find((x) => x.busy && x.out);
+    return v ? v.out.gain.value : 0;
+  };
+  const glass = () => e.glass(0.6, 1.15, -1.0, 3), click = () => e.click(0, 1.15, -0.45, 3);
+  const g0 = gainOf(glass), c0 = gainOf(click);
+  e.boom(0, 1.15, -0.45, 1.5, 300);                // (offline context: currentTime stays 0, so "right after")
+  const g1 = gainOf(glass), c1 = gainOf(click);
+  e._boomAt = -0.7;                                 // 0.7 s after the boom
+  const g2 = gainOf(glass);
+  e._boomAt = -5;
+  const g3 = gainOf(glass);
+  const db = (a, b) => +(20 * Math.log10(a / b)).toFixed(2);
+  return { glassDb: db(g1, g0), clickDb: db(c1, c0), after07Db: db(g2, g0), after5Db: db(g3, g0) };
+}
+
 // main-thread cost per call on a real context (rate limiter bypassed so every call builds its nodes)
 async function costs() {
   const ctx = new AudioContext(), e = new AudioEngine();
@@ -287,6 +338,7 @@ async function costs() {
   per('boom', () => e.boom(0, 1.1, -0.4, 1.5, 300), 60);
   per('release', () => e.release(0, 1.1, -0.3, 200), 100);
   per('grab', () => e.grab(0, 1.1, -0.3), 100);
+  per('inhale', () => e.inhale(0, 1.1, -0.3), 100);
   per('uiMode', () => e.ui('mode'), 100);
   per('frame', (i) => {   // one frame of continuous work: update() + setHand() x2
     e.update(1 / 72, { x: 0.001 * (i % 50), y: 1.45, z: 0.3 }, { x: Math.sin(i * 0.01), y: 0, z: -Math.cos(i * 0.01) }, { x: 0, y: 1, z: 0 });
@@ -304,6 +356,7 @@ async function realtime() {
   try {   // before init: all no-ops
     pre.click(0, 0, 0, 1); pre.glass(1, 1, 1, 1); pre.touch(); pre.boom(0, 0, 0, 1, 1); pre.release(); pre.pop(0, 0, 0, 3, true); pre.spawn(); pre.grab(); pre.drop();
     pre.ui('press'); pre.setHand(0, { active: true, mode: 'blackhole', strength: 1, held: 10 }); pre.update(0.016, head, fwd, up); pre.setTheme(THEMES[2]); pre.setEnabled(false); pre.setEnabled(true);
+    pre.inhale(0, 1, 0); pre.charged(); pre.setSuspended(true); pre.setSuspended(false);
   } catch (e) { errors.push('pre-init: ' + e); }
   const eng = new AudioEngine();
   const p1 = eng.init(), p2 = eng.init();
@@ -311,6 +364,7 @@ async function realtime() {
   const ctx = eng.context;
   const t0 = ctx.currentTime, state0 = ctx.state;
   const r = prng(5);
+  let susState = '', susPlayed = 0;
   const pick = () => (r() < 0.15 ? junk[(r() * junk.length) | 0] : (r() - 0.5) * 3);
   await new Promise((res) => {
     let i = 0;
@@ -326,6 +380,11 @@ async function realtime() {
         if (i % 13 === 0) eng.release(pick(), pick(), pick(), pick());
         if (i % 11 === 0) eng.spawn(pick(), pick(), pick());
         if (i % 17 === 0) { eng.grab(pick(), pick(), pick()); eng.drop(pick(), pick(), pick()); }
+        if (i % 19 === 0) { eng.inhale(pick(), pick(), pick()); eng.charged(pick(), pick(), pick()); }
+        // hidden page / XR session: silent and suspended, then straight back
+        if (i === 60) eng.setSuspended(true);
+        if (i === 61) { const pl = eng.stats.played; eng.click(0, 1, 0, 2); eng.boom(0, 1, 0, 1, 100); eng.inhale(0, 1, 0); if (eng.stats.played !== pl) susPlayed++; }
+        if (i === 80) { susState = ctx.state; eng.setSuspended(false); }
         if (i % 9 === 0) eng.ui(['hover', 'press', 'open', 'close', 'mode', 'theme', 'toggle', 'bogus', undefined][(r() * 9) | 0]);
         if (i % 40 === 0) eng.setTheme([THEMES[(r() * THEMES.length) | 0], null, {}, { chord: [] }][(r() * 4) | 0]);
         if (i === 45) eng.setEnabled(false);
@@ -335,7 +394,8 @@ async function realtime() {
       if (i >= 95) { clearInterval(id); res(); }
     }, 16);
   });
-  return { ok, ready: eng.ready, state0, state: ctx.state, sampleRate: ctx.sampleRate, baseLatency: ctx.baseLatency, advanced: +(ctx.currentTime - t0).toFixed(3), errors, stats: { ...eng.stats } };
+  if (susPlayed) errors.push('played while suspended');
+  return { ok, ready: eng.ready, state0, state: ctx.state, susState, sampleRate: ctx.sampleRate, baseLatency: ctx.baseLatency, advanced: +(ctx.currentTime - t0).toFixed(3), errors, stats: { ...eng.stats } };
 }
 
 // ------------------------------------------------------------- spectrogram + wav (for eyes / ears)
@@ -388,7 +448,7 @@ function wav16(buf) {
 
 // ad-hoc scenes for debugging from the runner: AT.def(name, '{dur, win, ambient, frame:(e,t,s,dt)=>{...}}')
 function def(name, src) { SCENES[name] = (0, eval)('(' + src + ')'); return name; }
-window.AT = { scenes: Object.keys(SCENES), run, control, banks, realtime, costs, def, ready: true };
+window.AT = { scenes: Object.keys(SCENES), run, control, banks, realtime, costs, prebake, duck, def, ready: true };
 </script>
 </body>
 </html>

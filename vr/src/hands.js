@@ -3,14 +3,16 @@
 //
 // API
 //   const tracker = new HandTracker();
-//   tracker.hands                       [left, right] persistent HandState objects (SPEC "HandState"),
+//   tracker.hands                       [left, right] persistent HandState objects (the contract in CLAUDE.md),
 //                                       mutated in place every update, never reallocated.
 //   tracker.update(frame, refSpace, dt, session)
 //                                       XR frame: reads (session || frame.session).inputSources. Tracked
 //                                       hands use frame.fillPoses + frame.fillJointRadii (else
 //                                       frame.getJointPose per joint); sources without .hand but with a
 //                                       gripSpace use the controller fallback (grip pose + gamepad
-//                                       trigger/squeeze). Hands are mapped by inputSource.handedness.
+//                                       trigger/squeeze, X/Y or A/B = 'menu'). Hands are mapped by
+//                                       inputSource.handedness. frame.getViewerPose(refSpace), when there
+//                                       is one, gates where a hand may START a hold (see START_*).
 //   tracker.updateSynthetic(dt)         no XR this frame: synthetic hands are processed, the others are
 //                                       treated as untracked (they fade out, emit 'lost' once).
 //   tracker.clearFrame(dt)              alias of updateSynthetic (call one of them when there is no XR).
@@ -29,13 +31,16 @@
 //   poseOpenness(joints, handedness)    raw (unfiltered) openness of a joint set, 0 fist .. 1 open.
 //   HAND_TUNING                         the main gesture thresholds (read-only, for tests / debug UI).
 //
-// HandState additions beyond the SPEC (all optional to use):
+// HandState fields beyond the core contract (all optional to use):
 //   index, tracked (raw "had data this frame"; `present` stays true through brief dropouts of up to
-//   LOST_GRACE s while the hand coasts), fingers Float32Array(4) (index/middle/ring/pinky openness),
-//   pinchDist (m), holdTime (s), scale (wrist->middle knuckle, m).
+//   LOST_GRACE s — LOST_GRACE_HOLD while holding — while the hand coasts), fingers Float32Array(4)
+//   (index/middle/ring/pinky openness), pinchDist (m), holdTime (s), scale (wrist->middle knuckle, m).
 // Events: 'close' when hold starts; 'release' whenever hold ends without a snap (slow open, pointing,
 // blocked by the menu, tracking lost); 'snap' {power}; 'pinchStart' / 'pinchEnd' (pinchEnd is also sent
-// when tracking is lost mid-pinch); 'lost' once when tracking is lost (after the dropout grace).
+// when tracking is lost mid-pinch); 'lost' once when tracking is lost (after the dropout grace); 'menu'
+// when a controller's X / Y or A / B button is pressed (the Menu opens / closes on it).
+// Nothing ends a hold on a single frame of tracking: a snap is confirmed over a few samples (SNAP_CONFIRM_*)
+// and a release needs the hand open for RELEASE_CONFIRM, so a 1-3 frame glitch to an open pose does nothing.
 // `blocked` is owned by the Menu: when it is true at update time, hold ends and strength is forced to 0.
 
 import { BONES, MAX_COLLIDERS, JOINT_NAMES } from './config.js';
@@ -55,7 +60,7 @@ const TELEPORT_DIST = 0.35;     // m wrist jump in one frame = new hand (reset h
 const MAX_PATCH = 8;            // joints that may be missing in a frame and get patched from the last one
 const MIN_HAND_SCALE = 0.03;    // m wrist->middle knuckle; outside this range the frame is garbage
 const MAX_HAND_SCALE = 0.3;
-// Openness (SPEC "Per-finger bend").
+// Openness: per finger 0.6 × bend cue + 0.4 × distance cue, then a weighted mean and an adaptive filter.
 const BEND_OPEN = 0.35, BEND_CLOSED = 3.0;   // rad, summed finger bend
 const DIST_CLOSED = 0.55, DIST_OPEN = 1.25;  // |tip - palm| / handScale
 const W_BEND = 0.6, W_DIST = 0.4;
@@ -72,25 +77,46 @@ const SPREAD_TAU = 0.05;
 const POINT_INDEX_ON = 0.75, POINT_OTHERS_ON = 0.45;   // pointing on
 const POINT_INDEX_OFF = 0.62, POINT_OTHERS_OFF = 0.55; // pointing off (hysteresis)
 const POINT_RELEASE_T = 0.12;  // s of pointing that ends a hold
-const HOLD_ON = 0.50, HOLD_OFF = 0.62, HOLD_INDEX_MAX = 0.6;
-const SNAP_FROM = 0.5, SNAP_TO = 0.85, SNAP_WINDOW = 0.35, SNAP_MIN_HOLD = 0.12;
+// Hold band: a fist (≈0) and a claw (≈0.6) both start a hold; it ends above HOLD_OFF. The index finger must be
+// curled too (HOLD_INDEX_MAX), so pointing, finger-gun and peace never hold; a relaxed cup (≈0.69) does not.
+const HOLD_ON = 0.66, HOLD_OFF = 0.76, HOLD_INDEX_MAX = 0.72;
+const SNAP_FROM = 0.62, SNAP_TO = 0.85, SNAP_WINDOW = 0.35, SNAP_MIN_HOLD = 0.12;
 // Snap grace: hold survives openness > HOLD_OFF while the hand opens fast. openRate is d(openness)/dt;
 // the openness curve is steepest mid-way (S-shaped in finger angle), where a deliberate ~1 s open already
-// peaks near 2.5/s, so the grace needs a bit more than the SPEC's 2.5 to keep slow opens a gentle release.
+// peaks near 2.5/s, so the grace needs a bit more than the original 2.5 to keep slow opens a gentle release.
+// The rate used for every snap decision (and the snap power) is normalised by the travel left from the steady
+// hold openness `baseO` to SNAP_TO: a ball carried in a loose claw (≈0.6) snaps as easily as one in a fist.
 const SNAP_GRACE = 0.25;        // s max
 const SNAP_GRACE_RATE = 4.2;    // 1/s to enter the grace (opens faster than ~0.5 s)
 const SNAP_GRACE_KEEP = 1.2;    // 1/s: grace ends if the opening slows below this
 const SNAP_DECIDE_T = 0.035;    // s after crossing HOLD_OFF to let the rate estimate settle (snap or release)
 const SNAP_RATE_LO = 3, SNAP_RATE_HI = 12;  // peak openRate range mapped to rate01 for the snap power
+const SNAP_TRAVEL_REF = 0.85;   // a fist's travel to SNAP_TO: rate × REF / max(MIN, SNAP_TO - baseO)
+const SNAP_TRAVEL_MIN = 0.3;
+// Confirmation: a snap first becomes pending; it fires once openness has stayed above HOLD_OFF for SNAP_CONFIRM_T
+// (each sample counts its frame time: 3 frames at 72 Hz) over SNAP_CONFIRM_N distinct tracking samples, with 3 of
+// 4 fingers > SNAP_FINGER_OPEN by then (the per-finger filter lags a frame or two). Falling back below HOLD_OFF
+// cancels it silently (a 1-3 frame tracking glitch at 72 Hz), and the hold goes on. Costs ~1-2 frames of latency.
+const SNAP_CONFIRM_T = 0.04, SNAP_CONFIRM_N = 2, SNAP_FINGER_OPEN = 0.7;
+const SNAP_PENDING_MAX = 0.15;  // s a pending snap may wait for its fingers; then it is a plain release
+const RELEASE_CONFIRM = 0.10;   // s openness must stay above HOLD_OFF before a (non-snap) release
 const STRENGTH_UP = 4, STRENGTH_DOWN = 6;   // 1/s
-const STRENGTH_FULL = 0.1, STRENGTH_ZERO = 0.62; // strength target = smoothstep(ZERO, FULL, openness)
+// strength target = smoothstep(ZERO, FULL, openness): a fist pulls at 100%, a claw (≈0.6) at about 44%
+const STRENGTH_FULL = 0.40, STRENGTH_ZERO = 0.76;
 const FIST_ON = 0.25, FIST_OFF = 0.32;
 const PINCH_ON = 0.018, PINCH_OFF = 0.032;  // m, thumb tip - index tip
 const PINCH_CONFIRM = 0.07;  // s the tips must stay together before a pinch starts: a closing fist passes
                              // through a thumb-index touch a frame or two before hold (which cancels it)
+// Where a hold may START (XR only: needs the viewer pose). A loosely curled hand resting at your side or hanging
+// down must not become a black hole that pulls the whole box. Ongoing holds are never ended by this.
+const START_CONE_COS = 0.3;     // palm within ~72° of the gaze (a hand at the edge of view still works)
+const START_BELOW_MAX = 0.8;    // m: palm no lower than this below the eyes
+const START_DIST_MAX = 1.1;     // m: palm no further than this from the eyes
 // Tracking loss.
 const LOST_GRACE = 0.18;        // s a hand may vanish (occlusion, blur) and coast before it is 'lost'
+const LOST_GRACE_HOLD = 0.45;   // s while holding: Quest often loses an occluded fist for 0.2-0.5 s
 const COAST_TAU = 0.05;         // s, velocity decay while coasting
+const COAST_MAX = 0.05;         // m the palm may glide during a dropout; then the hand freezes (the ball stays put)
 const PRESENCE_IN = 0.15, PRESENCE_OUT = 0.25; // s fades
 // Colliders.
 const COLLIDER_PAD = 0.003;
@@ -98,12 +124,14 @@ const PALM_COLLIDER_R = 0.022;
 const PALM_INSET = 0.004;       // m palm spheres sit slightly toward the palm side
 const PALM_SPHERES = [6, 0.68, 11, 0.68, 16, 0.68, 21, 0.68, 11, 0.3]; // [knuckle joint, t wrist->knuckle]
 const CONTROLLER_R = 0.035;
+const CONTROLLER_TIP = 0.035;   // m: a controller's poke point is this far ahead of the grip (front of the drawn ball)
 const PALM_T = 0.55;            // palm = mix(wrist, middle knuckle, PALM_T)
 
 export const HAND_TUNING = Object.freeze({
   HOLD_ON, HOLD_OFF, HOLD_INDEX_MAX, SNAP_FROM, SNAP_TO, SNAP_WINDOW, SNAP_MIN_HOLD, SNAP_GRACE,
-  SNAP_GRACE_RATE, PINCH_ON, PINCH_OFF, LOST_GRACE, PRESENCE_OUT, FIST_ON, STRENGTH_UP, STRENGTH_DOWN,
-  POINT_INDEX_ON, POINT_OTHERS_ON, CONTROLLER_R, PALM_COLLIDER_R, COLLIDER_PAD,
+  SNAP_GRACE_RATE, SNAP_CONFIRM_T, RELEASE_CONFIRM, PINCH_ON, PINCH_OFF, LOST_GRACE, LOST_GRACE_HOLD, PRESENCE_OUT,
+  FIST_ON, STRENGTH_UP, STRENGTH_DOWN, STRENGTH_FULL, STRENGTH_ZERO, POINT_INDEX_ON, POINT_OTHERS_ON, CONTROLLER_R,
+  CONTROLLER_TIP, PALM_COLLIDER_R, COLLIDER_PAD, START_CONE_COS, START_BELOW_MAX, START_DIST_MAX,
 });
 
 // ---- Small math helpers (no allocation) ----------------------------------------------------
@@ -301,7 +329,7 @@ export function makeHandPose(p = {}, out = null) {
   return out;
 }
 
-/** A fresh HandState (SPEC "HandState" + the additions listed at the top). */
+/** A fresh HandState (the CLAUDE.md contract + the additions listed at the top). */
 export function makeHandState(index) {
   const st = {
     index,
@@ -429,11 +457,22 @@ class HandEngine {
     this.holdT = 0;
     this.graceT = -1;
     this.lastBelowT = -1e9;
+    this.baseO = 0;                 // steady openness while holding (snap rates are normalised by SNAP_TO - baseO)
     this.peakRate = 0;
     this.peakSpread = 0;
     this.rawSpread = 0;
     this.sameRun = 0;
     this.deciding = false;
+    this.aboveT = 0;                // s openness has stayed above HOLD_OFF during a hold (its first frame included)
+    this.aboveN = 0;                // ... over this many distinct samples
+    this.relOnly = false;           // this opening can only end in a release (not a snap)
+    this.pend = false;              // a snap waits for confirmation
+    this.pendT = 0;                 // s a snap has been pending
+    this.pendOpen = false;          // its fingers were open on the last sample
+    this.coastD = 0;                // m the palm has glided in the current dropout
+    this.shortGrace = false;        // XR frames stopped (session over) during this dropout: no long hold grace
+    this.view = null;               // HandTracker's viewer-pose gate {ok, x, y, z, fx, fy, fz}
+    this.ctlMenu = false;           // a controller menu button (X / Y or A / B) is down
     this.pointT = 0;
     this.pinchT = 0;                // s the fingertips have been together (pinch debounce)
     this.controller = false;
@@ -454,6 +493,8 @@ class HandEngine {
   reset() {
     const st = this.st;
     this.hN = 0; this.hasRaw = false; this.lostSent = true; this.graceT = -1; this.holdT = 0; this.pinchT = 0;
+    this.deciding = false; this.aboveT = 0; this.relOnly = false; this.pend = false; this.pendOpen = false;
+    this.baseO = 0; this.coastD = 0; this.ctlMenu = false; this.shortGrace = false;
     st.present = false; st.tracked = false; st.source = 'none'; st.presence = 0;
     st.hold = false; st.strength = 0; st.pinch = false; st.pointing = false; st.fist = false;
     st.colliderCount = 0; st.events.length = 0; st.holdTime = 0;
@@ -595,7 +636,9 @@ class HandEngine {
     st.source = source;
     this.lostSent = false;
     this.lastTrackedT = this.time;
-    this.gestures(dt, fresh);
+    this.coastD = 0;
+    this.shortGrace = false;
+    this.gestures(dt, fresh, dup);
     this.derive();
     st.presence = Math.min(1, st.presence + dt / PRESENCE_IN);
     return true;
@@ -628,16 +671,27 @@ class HandEngine {
     return this.feedJoints(this.pose.joints, this.pose.radii, 'controller', open);
   }
 
-  // No usable data this frame: coast briefly, then declare the hand lost.
+  // No usable data this frame: coast briefly, then declare the hand lost. A holding hand gets a longer grace
+  // (an occluded fist often vanishes for 0.2-0.5 s on Quest): the hold and its strength stay, so the sim keeps the
+  // ball parked where the hand was last seen. Coming back closed continues silently; coming back open goes through
+  // the normal snap-window logic (a snap if it is still recent, else a release).
   feedMissing() {
     const st = this.st, dt = this.dt;
     st.tracked = false;
-    if (st.present && this.time - this.lastTrackedT <= LOST_GRACE) {
-      // brief dropout: keep the gesture state, glide the joints with decaying velocity
+    // A snap pending confirmation when the hand vanishes: a fast opening is exactly when Quest loses a hand (motion
+    // blur), so if its fingers were already seen open it fires now; otherwise it waits for the hand to come back.
+    if (st.hold && this.pend && this.pendOpen && st.present) this.endHold(this.snapPower());
+    const grace = st.hold && !this.shortGrace ? LOST_GRACE_HOLD : LOST_GRACE;
+    if (st.present && this.time - this.lastTrackedT <= grace) {
+      // glide the joints with decaying velocity, at most COAST_MAX (palm travel), then freeze them
       const k = Math.exp(-dt / COAST_TAU);
-      const j = st.joints, jv = st.jointVel;
-      for (let i = 0; i < 75; i++) { jv[i] *= k; j[i] += jv[i] * dt; }
-      st.vel.x *= k; st.vel.y *= k; st.vel.z *= k;
+      const j = st.joints, jv = st.jointVel, v = st.vel;
+      v.x *= k; v.y *= k; v.z *= k;
+      const step = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) * dt;
+      const f = this.coastD + step <= COAST_MAX ? 1 : step > 1e-9 ? Math.max(0, (COAST_MAX - this.coastD) / step) : 0;
+      for (let i = 0; i < 75; i++) { jv[i] *= k; j[i] += jv[i] * dt * f; }
+      this.coastD += step * f;
+      if (f < 1) { jv.fill(0); v.x = v.y = v.z = 0; }   // frozen until the hand is seen again
       st.openRate *= k;
       if (st.hold) { this.holdT += dt; st.holdTime = this.holdT; }
       this.frame();
@@ -729,16 +783,37 @@ class HandEngine {
     st.hold = false;
     this.graceT = -1;
     this.deciding = false;
+    this.aboveT = 0; this.relOnly = false; this.pend = false; this.pendOpen = false;
     this.holdT = 0;
     st.holdTime = 0;
     if (snapPower === false) st.events.push({ type: 'release' });
     else st.events.push({ type: 'snap', power: snapPower });
   }
 
-  gestures(dt, fresh) {
+  // XR only (update() got a viewer pose): may a hold START here? The palm must be in front of the face (within
+  // ~72° of the gaze), no more than START_BELOW_MAX below the eyes and within START_DIST_MAX of them. Controllers
+  // are exempt (a squeeze is deliberate). Without a viewer pose (desktop, tests) anything goes.
+  startOK() {
+    const v = this.view;
+    if (!v || !v.ok || this.controller) return true;
+    const p = this.st.palm;
+    const dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(d <= START_DIST_MAX) || dy < -START_BELOW_MAX) return false;
+    return d < 1e-3 || (dx * v.fx + dy * v.fy + dz * v.fz) / d > START_CONE_COS;
+  }
+
+  // snap power from how fast (peak normalised openRate) and how wide (peak spread) the hand opened
+  snapPower() {
+    const r01 = clamp01((this.peakRate - SNAP_RATE_LO) / (SNAP_RATE_HI - SNAP_RATE_LO));
+    return clamp01(0.35 + 0.45 * r01 + 0.2 * this.peakSpread);
+  }
+
+  gestures(dt, fresh, dup) {
     const st = this.st, fo = st.fingers, o = st.openness;
     const ctl = this.controller;
-    const rate = st.openRate;
+    // openRate normalised by the travel left from the steady hold openness to SNAP_TO (× 1 for a fist)
+    const rate = st.openRate * SNAP_TRAVEL_REF / Math.max(SNAP_TRAVEL_MIN, SNAP_TO - this.baseO);
     // pointing (with hysteresis); controllers never point
     if (ctl) st.pointing = false;
     else if (!st.pointing) {
@@ -748,16 +823,17 @@ class HandEngine {
     }
     this.pointT = st.pointing ? this.pointT + dt : 0;
     // snap bookkeeping: when was the hand last closed (or steadily holding in the hysteresis band, a
-    // loose claw carrying the ball), and how fast / how wide has it opened since
+    // loose claw carrying the ball), how open was it then (baseO), and how fast / how wide has it opened since
     if (o < SNAP_FROM || fresh || (st.hold && o <= HOLD_OFF && rate < SNAP_GRACE_KEEP)) {
       this.lastBelowT = this.time; this.peakRate = 0; this.peakSpread = 0;
+      if (st.openRate < SNAP_GRACE_KEEP) this.baseO = o;
     } else {
       if (rate > this.peakRate) this.peakRate = rate;
       if (this.rawSpread > this.peakSpread) this.peakSpread = this.rawSpread;
     }
 
     if (!st.hold) {
-      if (o < HOLD_ON && fo[0] < HOLD_INDEX_MAX && !st.pointing && !st.blocked) {
+      if (o < HOLD_ON && fo[0] < HOLD_INDEX_MAX && !st.pointing && !st.blocked && this.startOK()) {
         st.hold = true;
         this.holdT = 0;
         this.graceT = -1;
@@ -770,19 +846,32 @@ class HandEngine {
       else if (o > HOLD_OFF) {
         // Crossing HOLD_OFF starts a short decision window (the rate estimate lags a flick that starts
         // from a still hand by a frame or two); a fast enough opening turns it into the snap grace.
-        if (this.graceT < 0) { this.graceT = 0; this.deciding = true; } else this.graceT += dt;
+        // Nothing ends on one frame: a snap becomes pending and must be confirmed, a release (relOnly)
+        // needs the hand open for RELEASE_CONFIRM. Dropping back below HOLD_OFF cancels both (else branch).
+        if (this.graceT < 0) { this.graceT = 0; this.deciding = true; this.aboveT = dt; this.aboveN = dup ? 0 : 1; this.relOnly = false; }
+        else { this.graceT += dt; this.aboveT += dt; if (!dup) this.aboveN++; }
         if (this.deciding && rate > SNAP_GRACE_RATE) this.deciding = false;
-        const inGrace = this.graceT >= 0 && !this.deciding;
-        const snapOK = o > SNAP_TO && this.time - this.lastBelowT <= SNAP_WINDOW && this.holdT >= SNAP_MIN_HOLD;
-        if (snapOK && inGrace) end = 2;
-        else if (this.deciding) { if (this.graceT >= SNAP_DECIDE_T || o > SNAP_TO) end = 1; }
-        else if (this.graceT > SNAP_GRACE || rate < SNAP_GRACE_KEEP || o > SNAP_TO) end = 1;
-      } else { this.graceT = -1; this.deciding = false; }
-      if (end === 2) {
-        // power from how fast (peak openRate) and how wide (peak spread) the hand opened
-        const r01 = clamp01((this.peakRate - SNAP_RATE_LO) / (SNAP_RATE_HI - SNAP_RATE_LO));
-        this.endHold(clamp01(0.35 + 0.45 * r01 + 0.2 * this.peakSpread));
-      } else if (end === 1) this.endHold(false);
+        if (!this.relOnly && !this.pend) {
+          const snapOK = o > SNAP_TO && this.time - this.lastBelowT <= SNAP_WINDOW && this.holdT >= SNAP_MIN_HOLD;
+          if (snapOK && !this.deciding) { this.pend = true; this.pendT = 0; this.pendOpen = false; }
+          else if (this.deciding) { if (this.graceT >= SNAP_DECIDE_T || o > SNAP_TO) this.relOnly = true; }
+          else if (this.graceT > SNAP_GRACE || rate < SNAP_GRACE_KEEP || o > SNAP_TO) this.relOnly = true;
+        }
+        if (this.pend) {
+          // the hand must stay open over a few distinct samples, its fingers too (a 1-3 frame glitch snaps nothing)
+          this.pendT += dt;
+          const nOpen = (fo[0] > SNAP_FINGER_OPEN) + (fo[1] > SNAP_FINGER_OPEN) + (fo[2] > SNAP_FINGER_OPEN) + (fo[3] > SNAP_FINGER_OPEN);
+          this.pendOpen = nOpen >= 3;
+          if (this.pendOpen && this.aboveT >= SNAP_CONFIRM_T - 1e-6 && this.aboveN >= SNAP_CONFIRM_N) end = 2;
+          else if (this.pendT > SNAP_PENDING_MAX) { this.pend = false; this.relOnly = true; }
+        }
+        if (end === 0 && this.relOnly && this.aboveT >= RELEASE_CONFIRM) end = 1;
+      } else {
+        // back below HOLD_OFF: a pending snap or release was a tracking glitch (or a change of mind): keep holding
+        this.graceT = -1; this.deciding = false; this.aboveT = 0; this.relOnly = false; this.pend = false;
+      }
+      if (end === 2) this.endHold(this.snapPower());
+      else if (end === 1) this.endHold(false);
     }
     st.holdTime = st.hold ? this.holdT : 0;
     // strength: ramps while holding (frozen during the snap grace so the ball stays together)
@@ -815,6 +904,11 @@ class HandEngine {
     st.pinchPos.x = (j[12] + j[27]) * 0.5; st.pinchPos.y = (j[13] + j[28]) * 0.5; st.pinchPos.z = (j[14] + j[29]) * 0.5;
     let o = 0;
     if (this.controller) {
+      // poke point: the front of the drawn controller ball (the synthesized hand's index tip floats ~12 cm ahead
+      // of it, where nothing is drawn)
+      const fw = st.forward;
+      st.indexTip.x = st.palm.x + fw.x * CONTROLLER_TIP; st.indexTip.y = st.palm.y + fw.y * CONTROLLER_TIP; st.indexTip.z = st.palm.z + fw.z * CONTROLLER_TIP;
+      st.indexTipVel.x = st.vel.x; st.indexTipVel.y = st.vel.y; st.indexTipVel.z = st.vel.z;
       c[0] = st.palm.x; c[1] = st.palm.y; c[2] = st.palm.z; c[3] = CONTROLLER_R;
       c[4] = st.vel.x; c[5] = st.vel.y; c[6] = st.vel.z;
       st.colliderCount = 1;
@@ -873,6 +967,10 @@ export class HandTracker {
     this._rad = new Float32Array(25);
     this._spaces = new WeakMap();
     this._src = [null, null];
+    // the viewer pose of the current XR frame (gates where a hold may start; ok = false without one)
+    this._view = { ok: false, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1 };
+    this._eng[0].view = this._eng[1].view = this._view;
+    this._wasXR = false;
   }
 
   /** i = 0 left / 1 right; pose = makeHandPose() result, its params, or null. */
@@ -901,6 +999,12 @@ export class HandTracker {
     const srcs = sess && sess.inputSources;
     const src = this._src;
     src[0] = src[1] = null;
+    this._readView(frame, refSpace);
+    // XR frames stopped (the session ended): a hand that is in a dropout now will not come back, so it does not get
+    // the long hold grace (no ghost hold pulling orbs on the page for half a second)
+    const xrNow = !!(frame && refSpace);
+    if (this._wasXR && !xrNow) for (const e of this._eng) e.shortGrace = true;
+    this._wasXR = xrNow;
     if (frame && refSpace && srcs) {
       for (let i = 0; i < srcs.length; i++) {
         const s = srcs[i];
@@ -915,8 +1019,9 @@ export class HandTracker {
       const e = this._eng[k];
       e.begin(dt);
       const sy = this._synth[k];
-      if (sy.on) { e.feedJoints(sy.joints, sy.radii, 'synthetic', -1); continue; }
+      if (sy.on) { e.ctlMenu = false; e.feedJoints(sy.joints, sy.radii, 'synthetic', -1); continue; }
       const s = src[k];
+      if (!s || s.hand) e.ctlMenu = false;
       if (s && s.hand) this._readHand(frame, refSpace, s.hand, e);
       else if (s) this._readController(frame, refSpace, s, e);
       else e.feedMissing();
@@ -928,6 +1033,25 @@ export class HandTracker {
   clearFrame(dt) { this.update(null, null, dt, null); }
 
   reset() { for (const e of this._eng) e.reset(); }
+
+  // Head position + gaze for the hold-start gate. An emulated (not really tracked) head position gates nothing.
+  _readView(frame, ref) {
+    const v = this._view;
+    v.ok = false;
+    if (!frame || !ref || typeof frame.getViewerPose !== 'function') return;
+    let pose = null;
+    try { pose = frame.getViewerPose(ref); } catch (err) { pose = null; }
+    const t = pose && pose.transform;
+    if (!t || !t.position || !t.orientation || pose.emulatedPosition) return;
+    const p = t.position, q = t.orientation;
+    if (!Number.isFinite(p.x + p.y + p.z + q.x + q.y + q.z + q.w)) return;
+    qrot(q.x, q.y, q.z, q.w, 0, 0, -1, _v, 0);
+    const fl = Math.sqrt(_v[0] * _v[0] + _v[1] * _v[1] + _v[2] * _v[2]);
+    if (!(fl > 1e-6)) return;
+    v.x = p.x; v.y = p.y; v.z = p.z;
+    v.fx = _v[0] / fl; v.fy = _v[1] / fl; v.fz = _v[2] / fl;
+    v.ok = true;
+  }
 
   _readHand(frame, ref, hand, e) {
     let spaces = this._spaces.get(hand);
@@ -962,16 +1086,21 @@ export class HandTracker {
   }
 
   _readController(frame, ref, s, e) {
+    // xr-standard gamepad: [0] trigger, [1] squeeze -> closing the hand; [4] / [5] X / Y (left) or A / B (right)
+    // -> 'menu' on the press edge (the wrist button is hard to reach holding a controller)
+    let v = 0, menu = false;
+    const gp = s.gamepad;
+    if (gp && gp.buttons) {
+      const b = gp.buttons, b0 = b[0], b1 = b[1], b4 = b[4], b5 = b[5];
+      v = Math.max(b0 ? +b0.value || (b0.pressed ? 1 : 0) : 0, b1 ? +b1.value || (b1.pressed ? 1 : 0) : 0);
+      menu = !!((b4 && b4.pressed) || (b5 && b5.pressed));
+    }
+    if (menu && !e.ctlMenu) e.st.events.push({ type: 'menu' });
+    e.ctlMenu = menu;
     let pose = null;
     try { pose = typeof frame.getPose === 'function' ? frame.getPose(s.gripSpace, ref) : null; } catch (err) { pose = null; }
     if (!pose || !pose.transform) { e.feedMissing(); return false; }
     const p = pose.transform.position, q = pose.transform.orientation;
-    let v = 0;
-    const gp = s.gamepad;
-    if (gp && gp.buttons) {
-      const b0 = gp.buttons[0], b1 = gp.buttons[1];
-      v = Math.max(b0 ? +b0.value || (b0.pressed ? 1 : 0) : 0, b1 ? +b1.value || (b1.pressed ? 1 : 0) : 0);
-    }
     return e.feedController(p.x, p.y, p.z, q.x, q.y, q.z, q.w, v);
   }
 }

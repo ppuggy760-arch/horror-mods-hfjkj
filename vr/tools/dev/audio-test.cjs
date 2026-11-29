@@ -55,6 +55,14 @@ function waitHttp(url, ms) {
     check('baked banks: start and end on exactly zero, no NaN', bk.worstEdge < 1e-6 && bk.nan === 0 && bk.worstFirst < 0.05,
       `${bk.count} buffers, ${bk.seconds} s, edge ${bk.worstEdge}, 2nd/3rd sample ≤ ${bk.worstFirst}`);
     check('init cost: bake + graph build', bk.buildMs < 250, `bake ${bk.bakeMs} ms, whole build ${bk.buildMs} ms, ${bk.persistentNodes} persistent nodes, ${bk.panners} HRTF panners`);
+    // ---- idle-time prebake: identical sounds, and the first gesture's init() no longer bakes
+    const pb = await page.evaluate(() => AT.prebake());
+    check('prebake: same buffers + PRNG state as an init-time bake; init then bakes nothing', pb.okPre && pb.prebaked && pb.diff === 0 && pb.noise && pb.ir && pb.rng && pb.bakeMs < 2 && pb.halfOk && pb.otherOk,
+      `${pb.count} bank buffers, ${pb.diff} differ, noise ${pb.noise}, IR ${pb.ir}, rng ${pb.rng}; idle bake ${pb.prebakeMs} ms (wall ${pb.wallMs}), init bake ${pb.bakeMs} ms vs ${pb.refBakeMs} ms, build ${pb.buildMs} ms; unfinished ${pb.halfOk}, 44.1 kHz ${pb.otherOk}`);
+    // ---- clinks / ticks step back right after a boom
+    const dk = await page.evaluate(() => AT.duck());
+    check('post-boom duck: glass + ticks -6 dB at first, recovering (-1.8 dB at 0.7 s, none at 5 s)',
+      Math.abs(dk.glassDb + 6) < 0.3 && Math.abs(dk.clickDb + 6) < 0.3 && dk.after07Db > -2.5 && dk.after07Db < -1 && Math.abs(dk.after5Db) < 0.1, JSON.stringify(dk));
 
     // ---- click detector negative control
     const ctl = await page.evaluate(() => AT.control());
@@ -107,6 +115,9 @@ function waitHttp(url, ms) {
         `click ${mom('click soft')}→${mom('click hard')}, glass ${mom('glass soft')}→${mom('glass hard')}`);
       check('special (accent) pop at least as loud as a normal pop', mom('pop special') >= mom('pop') - 0.5, `${mom('pop special')} vs ${mom('pop')}`);
       check('held hum sits under the pops (momentary, full ball)', !R.humBH || W('humBH', 'held300').momDb < mom('pop'), `${R.humBH && W('humBH', 'held300').momDb} vs ${mom('pop')}`);
+      check('inhale (hand closes) is a clear but soft cue: momentary in [-26, -18] dBFS', mom('inhale') >= -26 && mom('inhale') <= -18, `${mom('inhale')}`);
+      check('charge chime sits under the boom and near the pops: momentary in [-30, -18] dBFS', mom('charged') >= -30 && mom('charged') <= -18, `${mom('charged')}`);
+      check('a small snap still reads as a blast: small boom ≥ -18 dBFS momentary', mom('boom small') >= -18.5, `${mom('boom small')}`);
       check('a single max boom stays below the soft-clip knee (peak < 0.75)', mom('boom max') > -14 && S['boom max'].peakDb < -2.5, `peak ${S['boom max'].peakDb} dBFS`);
       check('spawn blip and UI hover are the quietest one-shots', mom('spawn') < mom('click hard') && mom('ui hover') < mom('ui press'), `spawn ${mom('spawn')}, hover ${mom('ui hover')}, press ${mom('ui press')}`);
       check('every single event audible (> -50 dBFS momentary) and none louder than -8', others.every((k) => mom(k) > -50 && mom(k) < -8),
@@ -152,7 +163,7 @@ function waitHttp(url, ms) {
       const c = await page.evaluate(() => AT.costs());
       console.log('\nmain-thread µs per call (desktop, headless):', Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', '));
       check('cheap calls: hits/pops ≤ 250 µs, boom ≤ 800 µs, a frame of update+setHand×2 ≤ 100 µs',
-        c.click <= 250 && c.glass <= 250 && c.touch <= 250 && c.pop <= 250 && c.popSpecial <= 350 && c.boom <= 800 && c.frame <= 100,
+        c.click <= 250 && c.glass <= 250 && c.touch <= 250 && c.pop <= 250 && c.popSpecial <= 350 && c.boom <= 800 && c.inhale <= 250 && c.frame <= 100,
         Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', '));
     }
     // ---- real AudioContext path
@@ -161,6 +172,7 @@ function waitHttp(url, ms) {
       check('real AudioContext: init() resolves, context running and advancing', rt.ok && rt.ready && rt.state === 'running' && rt.advanced > 0.5,
         `state ${rt.state0}→${rt.state}, ${rt.sampleRate} Hz, baseLatency ${rt.baseLatency}, advanced ${rt.advanced}s`);
       check('real AudioContext: junk input, pre-init and disabled calls never throw or play', rt.errors.length === 0, rt.errors.slice(0, 3).join(' | ') || `${rt.stats.played} played, ${rt.stats.limited} limited, peak ${rt.stats.peakLiveNodes} nodes`);
+      check('real AudioContext: setSuspended(true) silences and suspends the context, false resumes it', rt.susState === 'suspended' && rt.state === 'running', `while suspended ${rt.susState}, after ${rt.state}`);
     }
     check('no page errors or console warnings', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
   } catch (e) {

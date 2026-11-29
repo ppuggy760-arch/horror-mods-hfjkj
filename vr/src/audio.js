@@ -28,15 +28,23 @@
 // Every public method is a safe no-op before init() and while disabled; bad numbers never reach an
 // AudioParam. init({ context }) can run the engine on any (Offline)AudioContext for tests.
 //
+// Startup: prebake() (main.js calls it after load) renders every sample buffer (reverb IR, noise, modal banks)
+// into plain Float32Arrays in idle callbacks, at the usual 48 kHz, WITHOUT creating an AudioContext (that would
+// log an autoplay warning). init(), on the first gesture, then only creates the context, copies the data into
+// AudioBuffers and builds the node graph. A different hardware rate, an unfinished prebake (finished on the spot)
+// or a test's own context / seed bake at init() as before; the sounds are identical either way.
+//
 // Wiring (main.js), each frame after sim.step():
 //   click → audio.click(x,y,z,speed)   wall → audio.glass(x,y,z,speed)   touch → audio.touch(x,y,z,speed)
 //   explode → audio.boom(x,y,z,power,count)   release → audio.release(x,y,z,count)
+//   a hand's 'close' (black hole / vacuum) → audio.inhale(x,y,z)   ball held ≥ ~240 → audio.charged(x,y,z)
 //   consume → audio.pop(x,y,z,combo,special)   spawn → audio.spawn(x,y,z)
 //   grab / drop (no position in the event) → audio.grab / audio.drop(sim.core[e.hand].x, .y, .z)
 //   audio.setHand(i, { active: hand.present && (hand.hold || hand.strength > 0.02), mode: sim.mode,
 //     strength: hand.strength, held: sim.held[i], inflow: sim.inflow[i], ...sim.core[i] })   for i = 0, 1
 //   audio.update(dt, head, headFwd, headUp)    every frame, also when nothing plays (it builds queued notes,
 //                                              gates idle hands, recycles voices and drives the 3D audio)
+//   audio.setSuspended(bool)                   page / XR session hidden: silence + suspend the context
 
 import { THEMES, PENTA, BOX_H, midiToHz } from './config.js';
 
@@ -71,14 +79,20 @@ const DIST_REF = 0.6, DIST_ROLLOFF = 0.6;   // inverse model: the far glass wall
 const HAND_MOVE = 0.003;             // re-place a hand panner when its head-local position moved this far (m)
 const RESUME_TIMEOUT_MS = 1500;      // init() never hangs on a stuck resume()
 const KICK_FRAMES = 150;             // retry resume() this often (frames) if the context got suspended
+const SUSPEND_DELAY_MS = 180;        // setSuspended(true): let the master fade render before the context stops
+const PREBAKE_RATE = 48000;          // prebake() renders at this rate (Quest / most hardware); others bake in init()
+const PREBAKE_SLICE_MS = 4;          // work per prebake slice when the idle callback timed out (or no rIC)
+const IR_CHUNK = 16384, NOISE_CHUNK = 32768;   // samples per prebake step for the long buffers
+const DEFAULT_SEED = 0x0b0e;
 
 // Rate limiting (token bucket per type: events/s and burst) + density compensation (many hits at once
 // each get quieter, so the texture stays balanced instead of piling up).
 const T_CLICK = 0, T_GLASS = 1, T_TOUCH = 2, T_SPAWN = 3, T_POP = 4, T_BOOM = 5, T_REL = 6, T_CLAY = 7, T_HOVER = 8, T_UI = 9;
-const T_COUNT = 10;
-const RATE = [30, 20, 18, 8, 26, 6, 6, 10, 10, 14];
-const BURST = [4, 3, 3, 2, 4, 2, 2, 2, 1, 3];
-const DENS_K = [0.22, 0.35, 0.2, 0.3, 0.07, 0, 0, 0, 0, 0];
+const T_INHALE = 10, T_CHARGE = 11;
+const T_COUNT = 12;
+const RATE = [30, 20, 18, 8, 26, 6, 6, 10, 10, 14, 5, 2];
+const BURST = [4, 3, 3, 2, 4, 2, 2, 2, 1, 3, 2, 1];
+const DENS_K = [0.22, 0.35, 0.2, 0.3, 0.07, 0, 0, 0, 0, 0, 0, 0];
 const DENS_TAU = 0.35;
 
 // ---- sounds ---------------------------------------------------------------------------------------
@@ -87,13 +101,20 @@ const GLASS_LEVEL = 0.6, GLASS_SEND = 0.32, GLASS_JITTER = 0.008, GLASS_BASE = 2
 const TOUCH_LEVEL = 0.24, TOUCH_SEND = 0.08;
 const SPAWN_LEVEL = 0.04, SPAWN_SEND = 0.15;
 const POP_LEVEL = 0.2, POP_SEND = 0.2, POP_BASE = 12, POP_TOP = 10, POP_CHIME = 1.0;
-const BOOM_LEVEL = 0.45, BOOM_SEND = 0.42, BOOM_SHIMMER = 0.11;
+const BOOM_LEVEL = 0.4, BOOM_SEND = 0.42, BOOM_SHIMMER = 0.11;
+const BOOM_FLOOR = 0.44;             // even a small snap (power 0.35, a few orbs) lands at ~-18 dBFS: it reads as a blast
 const DUCK_DEPTH = 0.35, DUCK_HOLD = 0.35, DUCK_RECOVER = 0.7;
+// right after a boom the glass clinks and marble ticks of its own debris step back (per-voice gain, no extra bus):
+// -6 dB, held 0.2 s, back with a 0.5 s time constant, so the blast stays the loudest thing in the mix
+const HIT_DUCK = 0.5, HIT_DUCK_HOLD = 0.2, HIT_DUCK_TAU = 0.5;
+// gesture confirmations: a short inhale when a hand closes (black hole / vacuum), a soft bell when the ball is charged
+const INHALE_LEVEL = 0.32, INHALE_SEND = 0.1;
+const CHARGE_LEVEL = 0.14, CHARGE_SEND = 0.35;
 const REL_LEVEL = 0.38, REL_SEND = 0.22;
 const CLAY_LEVEL = 0.21, CLAY_SEND = 0.12;
 
 // Ambient pad: per-voice level, filter, slow LFOs.
-const PAD_LEVEL = 0.027, PAD_SEND = 0.55, PAD_CUTOFF = 760, PAD_FADE_TAU = 0.6;
+const PAD_LEVEL = 0.036, PAD_SEND = 0.55, PAD_CUTOFF = 760, PAD_FADE_TAU = 0.6;   // (still under a 40/s tick texture)
 const PAD_FILTER_LFO_HZ = 0.023, PAD_FILTER_LFO_CENTS = 650;
 const PAD_DETUNE = [5, 7, 4, 8, 6];          // cents between the two oscillators of each voice
 const PAD_WEIGHT = [0.85, 1.0, 0.85, 0.65, 0.5];
@@ -103,6 +124,7 @@ const PAD_TREMOLO = 0.5;
 
 // Hand: black-hole hum + inflow whoosh (vacuum: higher, airier).
 const HUM_LEVEL = 0.065, HUM_F_MIN = 50, HUM_F_MAX = 110, HUM_HELD_SCALE = 110;
+const HUM_FLOOR = 0.55;              // share of the hum an empty (just closed) black hole already has
 const WHOOSH_BH = 0.06, WHOOSH_VAC = 0.5, HAND_SEND = 0.12;
 const HAND_TAU_UP = 0.05, HAND_TAU_DOWN = 0.16;
 const HAND_GATE = 1.5;               // a hand silent this long is disconnected (its oscillators stop costing CPU)
@@ -292,6 +314,71 @@ function bakeSquish(sr, rand, up) {
   return normalize(buf, 1);
 }
 
+// Stereo noise impulse response, one channel into d: pre-delay, a few early reflections, exponential tail that
+// darkens over time (time-varying 1-pole low-pass), energy-normalised to 1. The two channels are decorrelated
+// because they are drawn one after the other from the PRNG. Yields every IR_CHUNK samples (prebake slices).
+function* bakeIRChannel(sr, rnd, d) {
+  const len = d.length;
+  const pre = Math.round(REVERB_PREDELAY * sr), dec = Math.exp(-1 / (REVERB_TAU * sr));
+  const fade = Math.round(0.25 * sr), att = Math.round(0.004 * sr);
+  let env = 1, lp = 0, fc = 9500, e2 = 0;
+  const fDec = Math.exp(-1 / (0.8 * sr));
+  let a = 0;
+  for (let n0 = pre; n0 < len; n0 += IR_CHUNK) {
+    const n1 = Math.min(len, n0 + IR_CHUNK);
+    for (let n = n0; n < n1; n++) {
+      if (((n - pre) & 31) === 0) a = Math.exp((-2 * Math.PI * (2000 + fc)) / sr);   // slow sweep: every 32 samples
+      lp += (1 - a) * (rnd() * 2 - 1 - lp);
+      let g = env;
+      const k = n - pre;
+      if (k < att) g *= k / att;
+      if (n > len - fade) g *= 0.5 + 0.5 * Math.cos((Math.PI * (n - (len - fade))) / fade);
+      d[n] = lp * g;
+      env *= dec; fc *= fDec;   // (fc decays per sample; the coefficient follows every 32)
+    }
+    yield;
+  }
+  for (let k = 0; k < 7; k++) {                  // early reflections off the glass
+    const at = pre + Math.round((0.004 + 0.05 * rnd()) * sr);
+    if (at < len) d[at] += (rnd() < 0.5 ? -1 : 1) * (0.25 + 0.35 * rnd()) * Math.exp(-k * 0.25);
+  }
+  for (let n = 0; n < len; n++) e2 += d[n] * d[n];
+  const s = e2 > 0 ? 1 / Math.sqrt(e2) : 0;
+  for (let n = 0; n < len; n++) d[n] *= s;
+}
+function* bakeNoise(rnd, d) {                     // the shared white noise (booms, whooshes, hand air)
+  for (let i0 = 0; i0 < d.length; i0 += NOISE_CHUNK) {
+    const i1 = Math.min(d.length, i0 + NOISE_CHUNK);
+    for (let i = i0; i < i1; i++) d[i] = rnd() * 2 - 1;
+    yield;
+  }
+}
+// The modal banks: [name, count, bake(sr, rnd, i, count)], in the order they draw from the PRNG.
+const BANKS = [
+  ['tick', 12, (sr, r, i, n) => bakeTick(sr, r, i / (n - 1))],
+  ['clinkLo', 3, (sr, r) => bakeGlass(sr, r, 880, 0.26, 0.9, 0.3)], ['clinkHi', 3, (sr, r) => bakeGlass(sr, r, 1760, 0.2, 0.7, 0.3)],
+  ['bellLo', 2, (sr, r) => bakeGlass(sr, r, 880, 0.6, 1.7, 0)], ['bellHi', 2, (sr, r) => bakeGlass(sr, r, 1760, 0.48, 1.4, 0)],
+  ['tock', 6, (sr, r) => bakeTock(sr, r)],
+  ['bubble', 4, (sr, r) => bakeBubble(sr, r)],
+  ['grab', 3, (sr, r) => bakeSquish(sr, r, true)], ['drop', 3, (sr, r) => bakeSquish(sr, r, false)],
+  ['bloopLo', 1, (sr) => bakeBloop(sr, 440)], ['bloopHi', 1, (sr) => bakeBloop(sr, 1100)],
+];
+// Every baked sample, in ONE fixed PRNG order (an idle-time prebake and an init-time bake are identical), into
+// out = { sr, ir: [left, right], noise, banks: { name: [Float32Array] } }. One small piece of work per step.
+function* bakeAll(sr, rnd, out) {
+  out.sr = sr;
+  const irLen = Math.ceil(REVERB_SECONDS * sr);
+  out.ir = [new Float32Array(irLen), new Float32Array(irLen)];
+  for (let ch = 0; ch < 2; ch++) yield* bakeIRChannel(sr, rnd, out.ir[ch]);
+  out.noise = new Float32Array(Math.ceil(2.5 * sr));
+  yield* bakeNoise(rnd, out.noise);
+  out.banks = {};
+  for (let b = 0; b < BANKS.length; b++) {
+    const [name, count, fn] = BANKS[b], list = (out.banks[name] = []);
+    for (let i = 0; i < count; i++) { list.push(fn(sr, rnd, i, count)); yield; }
+  }
+}
+
 // ---- the engine ------------------------------------------------------------------------------------------
 export class AudioEngine {
   constructor() {
@@ -304,8 +391,13 @@ export class AudioEngine {
     this._theme = THEMES[0];
     this._root = THEMES[0].root;
     this._padKey = '';
-    this._rand = rng32(0x0b0e);
+    this._rand = rng32(DEFAULT_SEED);
     this._frames = 0;
+    this._suspended = false;                    // setSuspended(): page / XR session hidden
+    this._susGen = 0;
+    this._pre = null;                           // the idle-time prebake job (prebake())
+    this._usePre = false;
+    this._boomAt = -1e9;                        // context time of the last boom (ducks clinks and ticks after it)
     this._dg = 1;                               // scratch: distance gain of the current position (_place)
     this._spkI = 0;                             // scratch: speaker chosen by _place()
     this._lx = 0; this._ly = 0; this._lz = -1;  // scratch: head-local position from _local()
@@ -323,19 +415,45 @@ export class AudioEngine {
     this.stats = {
       bakeMs: 0, buildMs: 0, persistentNodes: 0, liveNodes: 0, peakLiveNodes: 0, voices: 0, peakVoices: 0,
       capVoices: 0, peakCapVoices: 0, played: 0, dropped: 0, limited: 0, stolen: 0, created: 0, panners: 0, padLayers: 0,
-      queued: 0, queueBuilt: 0, queueDropped: 0,
+      queued: 0, queueBuilt: 0, queueDropped: 0, prebakeMs: 0, prebaked: false,
     };
   }
 
   get enabled() { return this._enabled; }
   get context() { return this.ctx; }
+  get suspended() { return this._suspended; }
   // A suspended realtime context would play everything queued meanwhile in one burst on resume: skip.
-  get _live() { return this.ready && this._enabled && (this._offline || this.ctx.state === 'running'); }
+  get _live() { return this.ready && this._enabled && !this._suspended && (this._offline || this.ctx.state === 'running'); }
+
+  // Bake every sample buffer ahead of time, in idle callbacks (setTimeout where there are none), so the first
+  // gesture's init() only creates buffers and nodes. Creates no AudioContext. Resolves true when the data is
+  // ready (false if init() came first and baked on its own). Safe to call more than once.
+  prebake() {
+    if (this._pre) return this._pre.done;
+    if (this._initP) return Promise.resolve(false);
+    const job = { sr: PREBAKE_RATE, rnd: rng32(DEFAULT_SEED), out: {}, it: null, finished: false, ms: 0, done: null, resolve: null };
+    job.it = bakeAll(job.sr, job.rnd, job.out);
+    job.done = new Promise((res) => { job.resolve = res; });
+    this._pre = job;
+    const ric = typeof requestIdleCallback === 'function' ? requestIdleCallback : null;
+    const slice = (deadline) => {
+      if (job.finished || this._pre !== job) return;
+      const t0 = nowMs();
+      const budget = deadline && !deadline.didTimeout ? Math.max(1, deadline.timeRemaining() - 1) : PREBAKE_SLICE_MS;
+      do { if (job.it.next().done) job.finished = true; } while (!job.finished && nowMs() - t0 < budget);
+      job.ms += nowMs() - t0;
+      if (job.finished) job.resolve(true);
+      else if (ric) ric(slice, { timeout: 500 }); else setTimeout(slice, 16);
+    };
+    if (ric) ric(slice, { timeout: 500 }); else setTimeout(slice, 16);
+    return job.done;
+  }
 
   // Call from a user gesture. Builds the whole graph synchronously (so sounds triggered right after work),
-  // then resumes the context. opts: { context, seed, ambient } (context/seed/ambient are for tests).
+  // then resumes the context. opts: { context, seed, ambient, prebake } (for tests; a test's own context or seed
+  // bakes here unless prebake: true asks for the prebaked data).
   init(opts) {
-    if (this._initP) { this._kick(); return this._initP; }
+    if (this._initP) { if (!this._suspended) this._kick(); return this._initP; }
     const o = opts || {};
     let ctx = o.context || null;
     if (!ctx) {
@@ -348,6 +466,7 @@ export class AudioEngine {
     this._offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
     const resumed = this._resume();               // first, while the user gesture is fresh
     if (Number.isFinite(o.seed)) this._rand = rng32(o.seed);
+    this._usePre = o.prebake === true || (!o.context && !Number.isFinite(o.seed));
     this._ambient = o.ambient !== false;
     try { this._build(); this.ready = true; }
     catch (e) { console.warn('[audio] init failed:', e); this.ready = false; }
@@ -361,9 +480,34 @@ export class AudioEngine {
     this._enabled = on;
     if (!this.ready) return;
     const t = this.ctx.currentTime;
-    this._master.gain.setTargetAtTime(on ? MASTER_LEVEL : 0, t, MUTE_TAU);
-    if (on) this._kick();
+    this._master.gain.setTargetAtTime(on && !this._suspended ? MASTER_LEVEL : 0, t, MUTE_TAU);
+    if (on) { if (!this._suspended) this._kick(); }
     else for (let i = 0; i < 2; i++) this._handSilence(this._hands[i], t);
+  }
+
+  // The page or the XR session is hidden (headset off, system menu, another tab): silence the hand hums, fade
+  // the master out and suspend the context (the audio thread sleeps, nothing hums on). Back: resume at once and
+  // fade the master back to the enabled level. While suspended every sound call is a no-op.
+  setSuspended(on) {
+    on = !!on;
+    if (on === this._suspended) return;
+    this._suspended = on;
+    const gen = ++this._susGen;
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (on) {
+      for (let i = 0; i < 2; i++) this._handSilence(this._hands[i], t);
+      this._master.gain.setTargetAtTime(0, t, MUTE_TAU);
+      if (!this._offline && typeof ctx.suspend === 'function') {
+        setTimeout(() => {
+          if (!this._suspended || this._susGen !== gen || ctx.state !== 'running') return;
+          try { Promise.resolve(ctx.suspend()).catch(() => {}); } catch (e) { /* not suspendable */ }
+        }, SUSPEND_DELAY_MS);
+      }
+    } else {
+      this._resume();
+      this._master.gain.setTargetAtTime(this._enabled ? MASTER_LEVEL : 0, t, MUTE_TAU);
+    }
   }
 
   setTheme(theme) {
@@ -422,8 +566,8 @@ export class AudioEngine {
     if (voices > s.peakVoices) s.peakVoices = voices;
     if (cap > s.peakCapVoices) s.peakCapVoices = cap;
     if (nodes > s.peakLiveNodes) s.peakLiveNodes = nodes;
-    // a context that got suspended behind our back (OS / XR transitions) is resumed again
-    if (++this._frames % KICK_FRAMES === 0 && this._enabled) this._kick();
+    // a context that got suspended behind our back (OS / XR transitions) is resumed again (not ours: setSuspended)
+    if (++this._frames % KICK_FRAMES === 0 && this._enabled && !this._suspended) this._kick();
   }
 
   // Continuous per-hand sound. st: { active, mode, strength, held, inflow, x, y, z } (core position).
@@ -435,7 +579,7 @@ export class AudioEngine {
     let hum = 0, f = HUM_F_MIN + (HUM_F_MAX - HUM_F_MIN) * heldN, cut = 200, throbHz = 2, throbD = 0;
     let w = 0, wf = 600, wq = 0.8, swirl = 0.5, wlp = 2000;
     if (st.active && st.mode === 'blackhole') {
-      hum = HUM_LEVEL * strength * (0.32 + 0.68 * heldN);
+      hum = HUM_LEVEL * strength * (HUM_FLOOR + (1 - HUM_FLOOR) * heldN);   // audible from the first moment of a pull
       cut = 170 + 420 * strength + 1300 * heldN;
       throbHz = 1.5 + 5.5 * heldN; throbD = 0.1 + 0.3 * heldN;
       w = WHOOSH_BH * Math.pow(inflow, 0.8) * (0.35 + 0.65 * strength);
@@ -479,7 +623,7 @@ export class AudioEngine {
     if (!this._live || !this._allow(T_CLICK)) return;
     const r = this._rand, now = this.ctx.currentTime;
     const v01 = clamp((num(speed, 1) - 0.4) / 3.2, 0, 1);
-    const amp = CLICK_LEVEL * (0.18 + 0.82 * Math.pow(v01, 1.15)) * this._density(T_CLICK, now);
+    const amp = CLICK_LEVEL * (0.18 + 0.82 * Math.pow(v01, 1.15)) * this._density(T_CLICK, now) * this._hitDuck(now);
     const bank = this._banks.tick, buf = bank[(r() * bank.length) | 0];
     const rate = 0.9 + 0.1 * v01 + 0.14 * r();
     this._hit(0, x, y, z, now + this._la + r() * CLICK_JITTER, buf, rate, amp, CLICK_SEND);
@@ -489,7 +633,7 @@ export class AudioEngine {
     if (!this._live || !this._allow(T_GLASS)) return;
     const r = this._rand, now = this.ctx.currentTime;
     const v01 = clamp((num(speed, 1) - 0.3) / 3.0, 0, 1);
-    const amp = GLASS_LEVEL * (0.12 + 0.88 * Math.pow(v01, 1.25)) * this._density(T_GLASS, now);
+    const amp = GLASS_LEVEL * (0.12 + 0.88 * Math.pow(v01, 1.25)) * this._density(T_GLASS, now) * this._hitDuck(now);
     // the box is an instrument: higher on the glass rings higher (pentatonic, theme key), a little random
     const yN = clamp(num(y, 1.2) / BOX_H, 0, 1);
     const deg = clamp(Math.round(yN * 7 + (r() - 0.5) * 2.2), 0, 9);
@@ -548,10 +692,11 @@ export class AudioEngine {
     const ctx = this.ctx, r = this._rand, now = ctx.currentTime;
     const pw = clamp(num(power, 0.6), 0, 1.5) / 1.5;
     const size = 0.45 + 0.55 * clamp(num(count, 60) / 150, 0, 1);
-    const L = (0.3 + 0.7 * pw * pw) * size;                 // 0.14 (tiny pop of a few orbs) .. 1
+    const L = Math.max(BOOM_FLOOR, (0.3 + 0.7 * pw * pw) * size);   // a small snap still reads as a blast .. 1
     const t0 = now + this._la, len = 2.9;
     const v = this._alloc(1, t0, len, 1.0);
     if (!v) return;
+    this._boomAt = now;
     this._pos(x, y, z);
     const bx = this._px, by = this._py, bz = this._pz;
     this._place(bx, by, bz);
@@ -624,6 +769,46 @@ export class AudioEngine {
     this.stats.played++;
   }
 
+  inhale(x, y, z) {                             // a hand closes (black hole / vacuum): a quick breath in + a low note
+    if (!this._live || !this._allow(T_INHALE)) return;
+    const ctx = this.ctx, r = this._rand, now = ctx.currentTime, t0 = now + this._la, len = 0.11;
+    const v = this._alloc(1, t0, len, len);
+    if (!v) return;
+    this._place(x, y, z);
+    const out = this._g(v, INHALE_LEVEL * this._dg);
+    this._pan(v, out); v.out = out;
+    this._send(v, out, INHALE_SEND);
+    // air drawn in: noise through a band-pass sweeping down toward the palm
+    const ns = this._v(v, ctx.createBufferSource());
+    ns.buffer = this._noise;
+    const bp = this._v(v, ctx.createBiquadFilter());
+    bp.type = 'bandpass'; bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(2800 + 400 * r(), t0);
+    bp.frequency.exponentialRampToValueAtTime(480, t0 + 0.09);
+    ns.connect(bp);
+    this._env(v, bp, out, t0, 0.095, 0.022, 0.035, 1);
+    this._src(v, ns, t0, t0 + 0.1, r() * (this._noise.duration - 0.2));
+    // one low pentatonic note in the theme key under it
+    this._tone(v, out, t0 + 0.006, midiToHz(this._root + pentaSemis((r() * 3) | 0)), 0.09, 0.42, 0.008, 0.035);
+    this.stats.played++;
+  }
+
+  charged(x, y, z) {                            // the black-hole ball is full: a soft bell (root + fifth), in key
+    if (!this._live || !this._allow(T_CHARGE)) return;
+    const now = this.ctx.currentTime, t0 = now + this._la, b = this._banks, R = this._root;
+    const v = this._alloc(1, t0, 1.6, 0.3);
+    if (!v) return;
+    this._place(x, y, z);
+    const out = this._g(v, CHARGE_LEVEL * this._dg);
+    this._pan(v, out); v.out = out;
+    this._send(v, out, CHARGE_SEND);
+    let buf = this._bell(b.bellLo, b.bellHi, midiToHz(R + 24));
+    this._sample(v, out, t0, buf, this._rate, 1);
+    buf = this._bell(b.bellLo, b.bellHi, midiToHz(R + 31));
+    this._sample(v, out, t0 + 0.07, buf, this._rate, 0.75);
+    this.stats.played++;
+  }
+
   ui(type) {                                    // head-locked soft UI sounds in the theme key
     if (!this._live) return;
     if (!this._allow(type === 'hover' ? T_HOVER : T_UI)) return;
@@ -686,47 +871,39 @@ export class AudioEngine {
     const dc = P(ctx.createBiquadFilter());
     dc.type = 'highpass'; dc.frequency.value = DC_HP; dc.Q.value = 0.707;
     dc.connect(comp);
-    this._master = gain(this._enabled ? MASTER_LEVEL : 0);
+    this._master = gain(this._enabled && !this._suspended ? MASTER_LEVEL : 0);
     this._master.connect(dc);
     this._dry = gain(1);
     this._dry.connect(this._master);
     this._uiBus = gain(UI_LEVEL);
     this._uiBus.connect(this._dry);
 
+    // every sample buffer: from the idle-time prebake, or baked right here (see prebake())
+    const sr = ctx.sampleRate, D = this._bake(sr);
+    const B = (data) => { const b = ctx.createBuffer(1, data.length, sr); b.getChannelData(0).set(data); return b; };
+
     // reverb: mono send -> HPF -> convolver -> wet
-    const tBake = nowMs();
     this._revIn = gain(1);
     this._revIn.channelCount = 1; this._revIn.channelCountMode = 'explicit'; this._revIn.channelInterpretation = 'speakers';
     const revHp = P(ctx.createBiquadFilter());
     revHp.type = 'highpass'; revHp.frequency.value = REVERB_HP; revHp.Q.value = 0.6;
     const conv = P(ctx.createConvolver());
     conv.normalize = false;
-    conv.buffer = this._makeIR();
+    const ir = ctx.createBuffer(2, D.ir[0].length, sr);
+    ir.getChannelData(0).set(D.ir[0]); ir.getChannelData(1).set(D.ir[1]);
+    conv.buffer = this._ir = ir;
     const revOut = gain(REVERB_RETURN);
     this._revIn.connect(revHp); revHp.connect(conv); conv.connect(revOut); revOut.connect(this._master);
 
     // shared noise + baked banks
-    const sr = ctx.sampleRate, rnd = this._rand;
-    const nb = ctx.createBuffer(1, Math.ceil(2.5 * sr), sr), nd = nb.getChannelData(0);
-    for (let i = 0; i < nd.length; i++) nd[i] = rnd() * 2 - 1;
-    this._noise = nb;
-    const B = (data) => { const b = ctx.createBuffer(1, data.length, sr); b.getChannelData(0).set(data); return b; };
-    const bank = (n, fn) => { const a = []; for (let i = 0; i < n; i++) a.push(B(fn(i, n))); return a; };
-    this._banks = {
-      tick: bank(12, (i, n) => bakeTick(sr, rnd, i / (n - 1))),
-      clinkLo: bank(3, () => bakeGlass(sr, rnd, 880, 0.26, 0.9, 0.3)), clinkHi: bank(3, () => bakeGlass(sr, rnd, 1760, 0.2, 0.7, 0.3)),
-      bellLo: bank(2, () => bakeGlass(sr, rnd, 880, 0.6, 1.7, 0)), bellHi: bank(2, () => bakeGlass(sr, rnd, 1760, 0.48, 1.4, 0)),
-      tock: bank(6, () => bakeTock(sr, rnd)),
-      bubble: bank(4, () => bakeBubble(sr, rnd)),
-      grab: bank(3, () => bakeSquish(sr, rnd, true)), drop: bank(3, () => bakeSquish(sr, rnd, false)),
-      bloopLo: [B(bakeBloop(sr, 440))], bloopHi: [B(bakeBloop(sr, 1100))],
-    };
+    this._noise = B(D.noise);
+    this._banks = {};
+    for (const name in D.banks) this._banks[name] = D.banks[name].map(B);
     this._bankRef = [880, 1760];
     // deferred notes: a preallocated pool of reusable records (e.v === null means free)
     this._q = [];
     for (let i = 0; i < QUEUE_SIZE; i++) this._q.push({ t: 0, buf: null, rate: 1, amp: 0, v: null, gen: 0, a: null, b: null });
     this._qLen = 0;
-    this.stats.bakeMs = nowMs() - tBake;
 
     // waveforms: soft string-ish pad, round bloop
     const wave = (amps) => {
@@ -795,37 +972,27 @@ export class AudioEngine {
     return p;
   }
 
-  // Stereo noise impulse response: pre-delay, a few early reflections, exponential tail that darkens
-  // over time (time-varying 1-pole low-pass), decorrelated channels, energy-normalised to 1 per channel.
-  _makeIR() {
-    const ctx = this.ctx, sr = ctx.sampleRate, len = Math.ceil(REVERB_SECONDS * sr), rnd = this._rand;
-    const ir = ctx.createBuffer(2, len, sr);
-    const pre = Math.round(REVERB_PREDELAY * sr), dec = Math.exp(-1 / (REVERB_TAU * sr));
-    const fade = Math.round(0.25 * sr), att = Math.round(0.004 * sr);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
-      let env = 1, lp = 0, fc = 9500, e2 = 0;
-      const fDec = Math.exp(-1 / (0.8 * sr));
-      let a = 0;
-      for (let n = pre; n < len; n++) {
-        if (((n - pre) & 31) === 0) a = Math.exp((-2 * Math.PI * (2000 + fc)) / sr);   // slow sweep: every 32 samples
-        lp += (1 - a) * (rnd() * 2 - 1 - lp);
-        let g = env;
-        const k = n - pre;
-        if (k < att) g *= k / att;
-        if (n > len - fade) g *= 0.5 + 0.5 * Math.cos((Math.PI * (n - (len - fade))) / fade);
-        d[n] = lp * g;
-        env *= dec; fc *= fDec;   // (fc decays per sample; the coefficient follows every 32)
-      }
-      for (let k = 0; k < 7; k++) {                // early reflections off the glass
-        const at = pre + Math.round((0.004 + 0.05 * rnd()) * sr);
-        if (at < len) d[at] += (rnd() < 0.5 ? -1 : 1) * (0.25 + 0.35 * rnd()) * Math.exp(-k * 0.25);
-      }
-      for (let n = 0; n < len; n++) e2 += d[n] * d[n];
-      const s = e2 > 0 ? 1 / Math.sqrt(e2) : 0;
-      for (let n = 0; n < len; n++) d[n] *= s;
+  // The sample data for a context at rate sr: the prebake's (finishing what is left of it right now) when it was
+  // made at this rate and init() allows it, else baked here with this._rand. Either way the PRNG ends in the same
+  // state, so later one-shot variety matches too. Sets stats.bakeMs (time spent baking inside init).
+  _bake(sr) {
+    const t0 = nowMs(), job = this._pre;
+    this._pre = null;
+    let out;
+    if (job && this._usePre && job.sr === sr) {
+      while (!job.finished) if (job.it.next().done) job.finished = true;
+      job.resolve(true);
+      this._rand = job.rnd;
+      this.stats.prebakeMs = job.ms; this.stats.prebaked = true;
+      out = job.out;
+    } else {
+      if (job) job.resolve(false);
+      out = {};
+      const it = bakeAll(sr, this._rand, out);
+      while (!it.next().done) { /* bake it all now */ }
     }
-    return ir;
+    this.stats.bakeMs = nowMs() - t0;
+    return out;
   }
 
   _makeHand(i, t) {
@@ -1121,6 +1288,11 @@ export class AudioEngine {
     if (tok < 1) { this._tok[type] = tok; this.stats.limited++; return false; }
     this._tok[type] = tok - 1;
     return true;
+  }
+  _hitDuck(now) {                               // gain for clinks / ticks just after a boom (1 = no duck)
+    const s = now - this._boomAt;
+    if (s <= HIT_DUCK_HOLD) return s < 0 ? 1 : HIT_DUCK;
+    return 1 - (1 - HIT_DUCK) * Math.exp(-(s - HIT_DUCK_HOLD) / HIT_DUCK_TAU);
   }
   _density(type, now) {                         // 1 when alone, quieter when many of the same play at once
     const a = this._act[type] * Math.exp(-(now - this._actT[type]) / DENS_TAU);

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ORBHOLE dev — hands & desktop input</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #04050c; color: #cfe; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #info { position: fixed; left: 10px; top: 8px; pointer-events: none; white-space: pre; text-shadow: 0 1px 2px #000; opacity: 0.85; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+// Dev harness for src/hands.js + src/desktop.js (input builder). Not part of the game.
+//   ?            desktop virtual hand + a toy orb blob (NOT the real sim) to feel the controls
+//   ?poses=1     synthetic skeletons from makeHandPose (open / fist / point / pinch, both hands)
+import * as THREE from 'three';
+import { HandTracker, makeHandPose } from '../../src/hands.js';
+import { DesktopInput } from '../../src/desktop.js';
+import { BONES, BOX_W, BOX_H, BOX_D, BOX_Z_OFFSET, N, R } from '../../src/config.js';
+
+const q = new URLSearchParams(location.search);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#05060f');
+const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100);
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+scene.add(new THREE.HemisphereLight('#9fd8ff', '#1a1030', 1.2));
+const key = new THREE.DirectionalLight('#ffffff', 1.6); key.position.set(0.5, 2, 1); scene.add(key);
+
+const anchor = { x: 0, y: 1.15, z: -0.45 };
+// glass box edges (fallback geometry from config, like the sim's box)
+const boxG = new THREE.EdgesGeometry(new THREE.BoxGeometry(BOX_W, BOX_H, BOX_D));
+const box = new THREE.LineSegments(boxG, new THREE.LineBasicMaterial({ color: '#3de8ff', transparent: true, opacity: 0.35 }));
+box.position.set(anchor.x, BOX_H / 2, anchor.z + BOX_Z_OFFSET);
+scene.add(box);
+const grid = new THREE.GridHelper(2.6, 26, '#1e4a66', '#122233'); grid.position.set(0, 0.001, anchor.z + BOX_Z_OFFSET); scene.add(grid);
+
+const tracker = new HandTracker();
+const info = document.getElementById('info');
+const events = [];
+
+// ---- joint skeleton drawing (shared by both modes) ----
+function makeSkeleton(color) {
+  const g = new THREE.Group();
+  const sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshStandardMaterial({ color, roughness: 0.4, emissive: color, emissiveIntensity: 0.25 }), 25);
+  const lineG = new THREE.BufferGeometry();
+  lineG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BONES.length * 6), 3));
+  const lines = new THREE.LineSegments(lineG, new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
+  const nrm = new THREE.ArrowHelper(new THREE.Vector3(0, -1, 0), new THREE.Vector3(), 0.06, '#ff3df0', 0.015, 0.01);
+  const fwd = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(), 0.06, '#ffd23d', 0.015, 0.01);
+  sph.frustumCulled = false; lines.frustumCulled = false;
+  g.add(sph, lines, nrm, fwd);
+  const m = new THREE.Matrix4(), v = new THREE.Vector3();
+  g.userData.set = (st) => {
+    const j = st.joints;
+    for (let k = 0; k < 25; k++) {
+      const r = st.radii[k] * 0.9;
+      m.makeScale(r, r, r); m.setPosition(j[k * 3], j[k * 3 + 1], j[k * 3 + 2]); sph.setMatrixAt(k, m);
+    }
+    sph.instanceMatrix.needsUpdate = true;
+    const p = lineG.attributes.position.array;
+    BONES.forEach(([a, b], i) => { p.set([j[a * 3], j[a * 3 + 1], j[a * 3 + 2], j[b * 3], j[b * 3 + 1], j[b * 3 + 2]], i * 6); });
+    lineG.attributes.position.needsUpdate = true;
+    nrm.position.set(st.palm.x, st.palm.y, st.palm.z); nrm.setDirection(v.set(st.normal.x, st.normal.y, st.normal.z));
+    fwd.position.set(st.palm.x, st.palm.y, st.palm.z); fwd.setDirection(v.set(st.forward.x, st.forward.y, st.forward.z));
+  };
+  return g;
+}
+
+if (q.get('poses')) {
+  // ---- synthetic pose gallery: rows = left / right, columns = open, fist, point, pinch ----
+  const kinds = [{ curl: 0, spread: 0.6 }, { curl: 1 }, { point: true }, { pinch: true }];
+  const names = ['open', 'fist', 'point', 'pinch'];
+  const trackers = [];
+  const qRot = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.9, 0, 0)); // tip the hands toward the camera
+  for (let h = 0; h < 2; h++) {
+    for (let k = 0; k < 4; k++) {
+      const tr = new HandTracker();
+      const hand = h === 0 ? 'left' : 'right';
+      const pose = makeHandPose({ handedness: hand, wrist: [-0.36 + k * 0.24, 1.0 + h * 0.26, -0.3], quat: [qRot.x, qRot.y, qRot.z, qRot.w], ...kinds[k] });
+      for (let f = 0; f < 10; f++) { tr.setSynthetic(h, pose); tr.updateSynthetic(1 / 72); }
+      const sk = makeSkeleton(h === 0 ? '#8fe9ff' : '#ffb27a'); sk.userData.set(tr.hands[h]); scene.add(sk);
+      trackers.push({ hand, kind: names[k], st: tr.hands[h] });
+    }
+  }
+  camera.position.set(0, 1.25, 0.45); camera.lookAt(0, 1.12, -0.3);
+  info.textContent = trackers.map((t) => `${t.hand.padEnd(5)} ${t.kind.padEnd(5)} open ${t.st.openness.toFixed(2)} hold ${+t.st.hold} point ${+t.st.pointing} pinch ${+t.st.pinch} fist ${+t.st.fist}`).join('\n');
+  window.__H = { ready: true, trackers };
+  renderer.setAnimationLoop(() => renderer.render(scene, camera));
+} else {
+  // ---- desktop input + toy blob ----
+  const desktop = new DesktopInput(canvas, camera, { getAnchor: () => anchor, getMode: () => mode });
+  let mode = q.get('mode') || 'blackhole';
+  // toy orbs (simple, only to judge the input feel)
+  const n = N;
+  const px = new Float32Array(n), py = new Float32Array(n), pz = new Float32Array(n), vx = new Float32Array(n), vy = new Float32Array(n), vz = new Float32Array(n), home = new Float32Array(n * 3), idle = new Float32Array(n), held = new Uint8Array(n);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n; i++) {
+    let x, y, z; do { x = rnd() * 2 - 1; y = rnd() * 2 - 1; z = rnd() * 2 - 1; } while (x * x + y * y + z * z > 1);
+    const s = 0.1; home[i * 3] = x * s; home[i * 3 + 1] = y * s; home[i * 3 + 2] = z * s;
+    px[i] = anchor.x + x * s; py[i] = anchor.y + y * s; pz[i] = anchor.z + z * s; idle[i] = 10;
+  }
+  const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(R, 2), new THREE.MeshStandardMaterial({ color: '#38e1ff', emissive: '#1a7fff', emissiveIntensity: 0.6, roughness: 0.2 }), n);
+  orbs.frustumCulled = false; scene.add(orbs);
+  const cursor = new THREE.Mesh(new THREE.SphereGeometry(0.03, 24, 16), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6 }));
+  scene.add(cursor);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 12), new THREE.MeshBasicMaterial({ color: '#000000' }));
+  scene.add(core);
+  const m4 = new THREE.Matrix4();
+  function toy(dt, st) {
+    const nrm = st.normal, s = st.strength;
+    let cnt = 0; for (let i = 0; i < n; i++) cnt += held[i];
+    const ballR = R * Math.cbrt(Math.max(cnt, 1) / 0.6) + 0.004;
+    const cx = st.palm.x + nrm.x * (0.045 + 0.9 * ballR), cy = st.palm.y + nrm.y * (0.045 + 0.9 * ballR), cz = st.palm.z + nrm.z * (0.045 + 0.9 * ballR);
+    core.position.set(cx, cy, cz); core.visible = st.hold;
+    for (const e of st.events) {
+      events.push(e.type + (e.power ? ' ' + e.power.toFixed(2) : ''));
+      if (e.type === 'snap') for (let i = 0; i < n; i++) {
+        const dx = px[i] - cx, dy = py[i] - cy, dz = pz[i] - cz, d = Math.hypot(dx, dy, dz) || 1;
+        if (held[i] || d < 0.45) { const sp = (2.2 + 3.8 * e.power) * (0.7 + 0.6 * rnd()) * (held[i] ? 1 : 1 / (1 + (d / 0.18) ** 2)); vx[i] = dx / d * sp + nrm.x * sp * 0.5; vy[i] = dy / d * sp + nrm.y * sp * 0.5; vz[i] = dz / d * sp + nrm.z * sp * 0.5; idle[i] = 0; held[i] = 0; }
+      }
+      if (e.type === 'release') held.fill(0);
+    }
+    for (let i = 0; i < n; i++) {
+      const dx = cx - px[i], dy = cy - py[i], dz = cz - pz[i], d = Math.hypot(dx, dy, dz) || 1e-6;
+      idle[i] += dt;
+      if (st.hold && s > 0.01) {
+        const k = Math.min(1, dt * s * (2 + 3 / Math.max(d, 0.08)) * Math.max(0.15, Math.min(1, 1.3 - d / 2.5)));
+        const inflow = Math.min(5.5, 1.4 + 5 * d) * s;
+        vx[i] += (st.vel.x + dx / d * inflow - vx[i]) * k; vy[i] += (st.vel.y + dy / d * inflow - vy[i]) * k; vz[i] += (st.vel.z + dz / d * inflow - vz[i]) * k;
+        if (d < ballR + 0.035) { held[i] = 1; idle[i] = 0; }
+      } else {
+        const g = Math.min(1, Math.max(0, (idle[i] - 2) / 2));
+        vx[i] += ((anchor.x + home[i * 3] - px[i]) * 6 - vx[i] * 2.5) * dt * g;
+        vy[i] += ((anchor.y + home[i * 3 + 1] - py[i]) * 6 - vy[i] * 2.5) * dt * g;
+        vz[i] += ((anchor.z + home[i * 3 + 2] - pz[i]) * 6 - vz[i] * 2.5) * dt * g;
+      }
+      const drag = Math.exp(-0.3 * dt); vx[i] *= drag; vy[i] *= drag; vz[i] *= drag;
+      px[i] += vx[i] * dt; py[i] += vy[i] * dt; pz[i] += vz[i] * dt;
+      // hand collider push
+      for (let c = 0; c < st.colliderCount; c++) {
+        const C = st.colliders, ox = px[i] - C[c * 7], oy = py[i] - C[c * 7 + 1], oz = pz[i] - C[c * 7 + 2], od = Math.hypot(ox, oy, oz), rr = C[c * 7 + 3] + R;
+        if (!held[i] && od < rr && od > 1e-6) { const pu = (rr - od) / od; px[i] += ox * pu; py[i] += oy * pu; pz[i] += oz * pu; vx[i] += C[c * 7 + 4] * 0.3; vy[i] += C[c * 7 + 5] * 0.3; vz[i] += C[c * 7 + 6] * 0.3; idle[i] = 0; }
+      }
+      // glass box
+      const lx = px[i] - box.position.x, ly = py[i] - box.position.y, lz = pz[i] - box.position.z;
+      const hx = BOX_W / 2 - R, hy = BOX_H / 2 - R, hz = BOX_D / 2 - R;
+      if (Math.abs(lx) > hx) { px[i] = box.position.x + Math.sign(lx) * hx; vx[i] *= -0.6; }
+      if (Math.abs(ly) > hy) { py[i] = box.position.y + Math.sign(ly) * hy; vy[i] *= -0.6; }
+      if (Math.abs(lz) > hz) { pz[i] = box.position.z + Math.sign(lz) * hz; vz[i] *= -0.6; }
+      m4.makeTranslation(px[i], py[i], pz[i]); orbs.setMatrixAt(i, m4);
+    }
+    orbs.instanceMatrix.needsUpdate = true;
+  }
+  function frame(dt) {
+    desktop.update(dt);
+    const st = desktop.hand;
+    toy(dt, st);
+    cursor.position.set(st.palm.x, st.palm.y, st.palm.z);
+    cursor.material.opacity = 0.15 + 0.55 * st.presence;
+    cursor.material.color.set(st.hold ? '#ff3df0' : '#ffffff');
+    cursor.scale.setScalar(1 - 0.35 * (1 - st.openness));
+    info.textContent = `present ${+st.present} hold ${+st.hold} open ${st.openness.toFixed(2)} str ${st.strength.toFixed(2)} pinch ${+st.pinch}\n` +
+      `palm ${st.palm.x.toFixed(2)} ${st.palm.y.toFixed(2)} ${st.palm.z.toFixed(2)}  vel ${Math.hypot(st.vel.x, st.vel.y, st.vel.z).toFixed(2)}\n` +
+      `cam ${camera.position.x.toFixed(2)} ${camera.position.y.toFixed(2)} ${camera.position.z.toFixed(2)} fov ${camera.fov.toFixed(1)}\n` +
+      `events: ${events.slice(-8).join(', ')}`;
+    renderer.render(scene, camera);
+  }
+  let last = performance.now(), paused = false;
+  renderer.setAnimationLoop(() => { const t = performance.now(); const dt = Math.min(1 / 30, (t - last) / 1000); last = t; if (!paused) frame(dt); });
+  window.__H = { ready: true, desktop, camera, events, anchor, setMode: (m) => (mode = m), pause: (p) => (paused = p), frame: (k, dt = 1 / 60) => { for (let i = 0; i < k; i++) frame(dt); } };
+}
+</script>
+</body>
+</html>

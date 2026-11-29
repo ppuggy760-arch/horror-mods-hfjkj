@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI harness (dev)</title>
+<!-- Dev harness for src/menu.js, src/hud.js and src/text.js. Renders the REAL Menu / wrist button / HUD over the
+     real sim + views (when those modules load), from the player's VR eye (head 0.42 m from the panel), and runs
+     the poke-logic tests with fake HandStates. Driven by tools/dev/ui-shots.cjs; usable by hand:
+     ui.html?live=1&scn=menu&theme=lava   (live = animated, the right hand pokes buttons in a loop). -->
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  canvas { display: block; }
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@500;700;800&display=swap">
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { THEMES, themeById, MODES, N, R } from '../../src/config.js';
+import { Menu, MENU_LAYOUT } from '../../src/menu.js';
+import { HUD } from '../../src/hud.js';
+import { onFontsReady } from '../../src/text.js';
+import { makeHandState, makeHandPose, handFrameQuat, HandTracker } from '../../src/hands.js';
+
+const opt = async (p, name) => { try { return (await import(p))[name]; } catch (e) { console.warn(`${p} unavailable: ${e.message}`); return null; } };
+const OrbSim = await opt('../../src/sim.js', 'OrbSim');
+const OrbsView = await opt('../../src/orbs-view.js', 'OrbsView');
+const Environment = await opt('../../src/env.js', 'Environment');
+const HandsView = await opt('../../src/hands-view.js', 'HandsView');
+
+const qs = new URLSearchParams(location.search);
+const DT = 1 / 72;
+const HEAD = { x: 0, y: 1.6, z: 0.3 };          // a standing player's eyes
+const FWD = { x: 0, y: 0, z: -1 };
+
+/* ---------------- renderer (SPEC main.js settings) ---------------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(960, 600, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.setClearColor(0x000000, 1);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(70, 960 / 600, 0.02, 200);
+
+/* ---------------- world ---------------- */
+const sounds = [];
+const audio = { ui: (t) => sounds.push(t) };
+const calls = [];
+const log = (name) => (...a) => calls.push([name, ...a]);
+const menu = new Menu({ audio, onMode: log('mode'), onTheme: log('theme'), onSound: log('sound'), onAutoReform: log('autoReform'),
+  onReform: log('reform'), onRecenter: log('recenter'), onExit: log('exit') });
+const hud = new HUD();
+const tracker = new HandTracker();
+const hands = tracker.hands;
+let theme = themeById(qs.get('theme') || 'nebula');
+const sim = OrbSim ? new OrbSim({ n: N, radius: R, seed: 1 }) : null;
+// XR-style anchor: 0.45 m in front of the head, 0.30 m below the eyes
+const ANCHOR = { x: HEAD.x, y: HEAD.y - 0.3, z: HEAD.z - 0.45 };
+if (sim) sim.setAnchor(ANCHOR.x, ANCHOR.y, ANCHOR.z, 0);
+const env = Environment ? new Environment(theme) : null;
+const orbs = OrbsView && sim ? new OrbsView(sim, theme) : null;
+const hv = HandsView ? new HandsView(theme) : null;
+if (env) { scene.add(env.object); if (env.bakeNow) env.bakeNow(); }
+else scene.background = new THREE.Color('#05060f');
+if (orbs) scene.add(orbs.object);
+if (hv) scene.add(hv.object);
+scene.add(menu.object);
+scene.add(hud.object);
+const input = { head: HEAD, headFwd: FWD, hands };
+const simInput = { head: HEAD, headFwd: FWD, hands: [makeHandState(0), makeHandState(1)] }; // sim ignores our UI hands
+
+function setTheme(id) {
+  theme = themeById(id);
+  menu.setState({ theme: id });
+  hud.setTheme(theme);
+  if (env) env.setTheme(theme);
+  if (orbs) orbs.setTheme(theme, ANCHOR);
+  if (hv) hv.setTheme(theme);
+}
+
+function frame(dt = DT) {
+  tracker.updateSynthetic(dt);
+  menu.update(dt, hands, HEAD, FWD);
+  if (sim) sim.step(dt, simInput);
+  if (orbs) orbs.update(dt, cam);
+  if (env) env.update(dt, { sim, hands, head: HEAD });
+  if (hv) hv.update(dt, hands, sim, cam);
+  hud.update(dt, HEAD, FWD, sim);
+}
+function run(seconds) { const n = Math.round(seconds / DT); for (let i = 0; i < n; i++) frame(); }
+
+/* ---------------- synthetic hands ---------------- */
+const _q = { x: 0, y: 0, z: 0, w: 1 };
+function norm(v) { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; }
+function ortho(n, f) { const d = n.x * f.x + n.y * f.y + n.z * f.z; return norm({ x: f.x - n.x * d, y: f.y - n.y * d, z: f.z - n.z * d }); }
+// Poses hand i so its index fingertip is exactly at `tip`, pointing along `dir` (a poke).
+function pointAt(i, tip, dir, palmDir = { x: -0.4, y: -1, z: 0 }) {
+  const f = norm(dir), n = norm(palmDir), ff = ortho(n, f);
+  const nn = norm({ x: n.x - ff.x * (n.x * ff.x + n.y * ff.y + n.z * ff.z), y: n.y - ff.y * (n.x * ff.x + n.y * ff.y + n.z * ff.z), z: n.z - ff.z * (n.x * ff.x + n.y * ff.y + n.z * ff.z) });
+  handFrameQuat(nn, ff, _q);
+  const p = { handedness: i ? 'right' : 'left', wrist: [0, 0, 0], quat: [_q.x, _q.y, _q.z, _q.w], point: true, curl: 0 };
+  const pose = makeHandPose(p);
+  p.wrist = [tip.x - pose.joints[27], tip.y - pose.joints[28], tip.z - pose.joints[29]];
+  tracker.setSynthetic(i, p);
+}
+// Left hand raised to look at the watch: back of the wrist toward the head.
+function watchPose(i = 0, at = { x: -0.06, y: HEAD.y - 0.32, z: HEAD.z - 0.33 }, curl = 0.2) {
+  const toHead = norm({ x: HEAD.x - at.x, y: HEAD.y - at.y, z: HEAD.z - at.z });
+  const n = { x: -toHead.x, y: -toHead.y, z: -toHead.z };              // palm faces away from the eyes
+  const f = ortho(n, { x: i ? -1 : 1, y: 0.15, z: -0.2 });             // fingers across the body
+  handFrameQuat(n, f, _q);
+  tracker.setSynthetic(i, { handedness: i ? 'right' : 'left', palm: [at.x, at.y, at.z], quat: [_q.x, _q.y, _q.z, _q.w], curl, spread: 0.2 });
+}
+function handsOff() { tracker.setSynthetic(0, null); tracker.setSynthetic(1, null); }
+
+/* ---------------- shots ---------------- */
+function lookAt(p, fov) {
+  cam.fov = fov; cam.position.set(HEAD.x, HEAD.y, HEAD.z); cam.lookAt(p.x, p.y, p.z); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+}
+const _w = new THREE.Vector3();
+async function shot(c, w, h) {
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h;
+  sounds.length = 0;
+  setTheme(c.theme || 'nebula');
+  if (sim) { sim.setMode(c.mode || 'blackhole'); }
+  if (env && env.setPassthrough) env.setPassthrough(!!c.pt);
+  if (orbs && orbs.setPassthrough) orbs.setPassthrough(!!c.pt);
+  if (hv && hv.setPassthrough) hv.setPassthrough(!!c.pt);
+  renderer.setClearColor(c.pt ? 0x6b6258 : 0x000000, 1);
+  handsOff();
+  menu.close(); menu.setState({ mode: c.mode || 'blackhole', sound: c.sound !== false, autoReform: c.autoReform !== false, theme: theme.id });
+  run(0.6);                                  // settle: theme crossfades, menu closed
+  hud.hint(''); hud.title(''); hud.showScore(false);
+  if (c.scn === 'menu') {
+    menu.open(); run(0.35);
+    if (c.hover) { const p = menu.buttonWorld(c.hover, c.hoverZ ?? 0.018); pointAt(1, p, { x: 0.05, y: -0.25, z: -1 }); }
+    if (c.push) { const p = menu.buttonWorld(c.push, -0.007); pointAt(0, p, { x: -0.1, y: -0.25, z: -1 }, { x: 0.4, y: -1, z: 0 }); }
+    run(0.2);
+    if (c.press) { menu.press(c.press); run(c.pressAt ?? 0.03); }
+    lookAt(c.focus ? menu.buttonWorld(c.focus, 0, _w) : menu.toWorld(0, -0.01, 0, _w), c.fov || 60);
+  } else if (c.scn === 'opening') {
+    menu.open(); run(c.t || 0.08);
+    lookAt(menu.toWorld(0, -0.01, 0, _w), c.fov || 60);
+  } else if (c.scn === 'wrist') {
+    watchPose(0);
+    if (c.open) { menu.open(); run(0.3); }
+    run(0.4);
+    const W = menu.wrist;
+    if (c.prox != null) {
+      const n = hands[0].normal;   // out of the palm: the button faces -n
+      pointAt(1, { x: W.x - n.x * c.prox, y: W.y - n.y * c.prox, z: W.z - n.z * c.prox }, n, { x: 0.3, y: -1, z: 0 });
+      run(0.2);
+    }
+    lookAt({ x: W.x + 0.02, y: W.y - 0.01, z: W.z }, c.fov || 40);
+  } else if (c.scn === 'hud') {
+    if (c.hint) hud.hint(c.hint, 30);
+    if (c.title) hud.title(c.title, c.sub || '');
+    if (c.score != null) { hud.showScore(true); hud.setScore(c.score, c.combo || 0); }
+    run(c.t ?? 0.7);
+    if (c.score2 != null) { hud.setScore(c.score2, c.combo2 || 0); run(c.t2 ?? 0.05); }
+    lookAt(c.look || { x: ANCHOR.x, y: ANCHOR.y - 0.02, z: ANCHOR.z }, c.fov || 70);
+  }
+  renderer.render(scene, cam);
+  return { calls: renderer.info.render.calls, sounds: sounds.slice(), hover: menu.hover.slice() };
+}
+
+async function grid(cells, nx, ny, w, h) {
+  const out = document.createElement('canvas');
+  out.width = nx * w; out.height = ny * h;
+  const g = out.getContext('2d');
+  const info = [];
+  for (let k = 0; k < cells.length; k++) {
+    const c = cells[k];
+    info.push(await shot(c, w, h));
+    g.drawImage(renderer.domElement, (k % nx) * w, Math.floor(k / nx) * h, w, h);
+    if (c.label) {
+      g.font = '600 13px monospace'; g.fillStyle = 'rgba(0,0,0,0.55)';
+      g.fillRect((k % nx) * w, Math.floor(k / nx) * h, g.measureText(c.label).width + 12, 20);
+      g.fillStyle = '#cfe'; g.fillText(c.label, (k % nx) * w + 6, Math.floor(k / nx) * h + 14);
+    }
+  }
+  return { url: out.toDataURL('image/png'), info };
+}
+
+/* ---------------- poke-logic tests (fake HandStates, no rendering) ---------------- */
+function pokeTests() {
+  const res = [];
+  const ok = (name, cond, extra = '') => res.push({ name, pass: !!cond, extra });
+  const T = makeHandState(1), L = makeHandState(0);       // fake poker (right) + left hand
+  const HS = [L, T];
+  const set = (h, p) => { h.indexTip.x = p.x; h.indexTip.y = p.y; h.indexTip.z = p.z; };
+  const step = (n = 1, dt = DT) => { for (let i = 0; i < n; i++) menu.update(dt, HS, HEAD, FWD); };
+  handsOff(); calls.length = 0; sounds.length = 0;
+  menu.close(); step(30);
+  menu.setState({ mode: 'blackhole', theme: 'nebula', sound: true, autoReform: true });
+  menu.autoClose = false;
+  T.present = true; T.source = 'synthetic'; L.present = false;
+  ok('closed menu never blocks', (set(T, { x: 0, y: 1.3, z: -0.1 }), step(2), !T.blocked));
+  menu.open(); step(30);
+  ok('open after 0.4 s', menu.isOpen && menu.anim === 1);
+  const id = 'mode-sculpt';
+  const P = (z) => menu.buttonWorld(id, z);
+  // approach from 10 cm in front to 3 cm: hover, not pressed
+  for (let z = 0.10; z > 0.03; z -= 0.004) { set(T, P(z)); step(); }
+  ok('hover when near', menu.hover[1] === id, `hover=${menu.hover[1]}`);
+  ok('poking hand blocked within 12 cm', T.blocked === true);
+  ok('hover sound', sounds.includes('hover'));
+  ok('no press while hovering', !calls.some((c) => c[0] === 'mode'));
+  // push through the surface slowly: exactly one press
+  for (let z = 0.03; z > -0.015; z -= 0.002) { set(T, P(z)); step(); }
+  const modes = calls.filter((c) => c[0] === 'mode');
+  ok('one press on crossing', modes.length === 1 && modes[0][1] === 'sculpt', JSON.stringify(modes));
+  ok('press sound', sounds.includes('press'));
+  ok('optimistic state', menu.state.mode === 'sculpt');
+  // wiggle behind the surface: no extra presses
+  for (let k = 0; k < 20; k++) { set(T, P(-0.012 + 0.01 * Math.sin(k))); step(); }
+  ok('no re-press without pulling back', calls.filter((c) => c[0] === 'mode').length === 1);
+  // pull back to 1.5 cm (not re-armed: re-arm needs > 2 cm), push again: still one
+  for (let z = -0.012; z < 0.015; z += 0.003) { set(T, P(z)); step(); }
+  for (let z = 0.015; z > -0.01; z -= 0.003) { set(T, P(z)); step(); }
+  ok('no press without re-arm (pulled back < 2 cm)', calls.filter((c) => c[0] === 'mode').length === 1);
+  // pull back past 2 cm, wait out the cooldown, push again: second press
+  for (let z = -0.01; z < 0.05; z += 0.004) { set(T, P(z)); step(); }
+  step(30);
+  for (let z = 0.05; z > -0.01; z -= 0.003) { set(T, P(z)); step(); }
+  ok('re-armed second press', calls.filter((c) => c[0] === 'mode').length === 2);
+  // cooldown: two quick taps on two buttons within 0.25 s -> only the first counts
+  set(T, { x: 0.6, y: 0.9, z: 0.5 }); step(30);                           // away, past the cooldown
+  calls.length = 0;
+  const A = (z) => menu.buttonWorld('theme-lava', z), B = (z) => menu.buttonWorld('theme-toxic', z);
+  for (let z = 0.05; z > 0.0; z -= 0.012) { set(T, A(z)); step(); }
+  for (let z = 0.03; z > -0.005; z -= 0.012) { set(T, B(z)); step(); }      // teleport-ish to B and press within cooldown
+  const th = calls.filter((c) => c[0] === 'theme');
+  ok('theme press with fingertip origin', th.length >= 1 && th[0][1] === 'lava' && th[0][2] && Number.isFinite(th[0][2].x), JSON.stringify(th.map((c) => c[1])));
+  ok('cooldown blocks a press 0.1 s later', th.length === 1);
+  // lateral slide in at the surface (never in front by > 2 cm): no press
+  calls.length = 0;
+  for (let z = 0.06; z < 0.07; z += 0.01) { set(T, { x: 1, y: 1, z: 1 }); step(); }
+  step(40);
+  const r0 = menu.buttonWorld('reform', 0.004), r1 = menu.buttonWorld('recenter', 0.004);
+  set(T, menu.toWorld(MENU_LAYOUT.PANEL_W / 2 + 0.05, menu.buttons.reform.y, 0.004)); step();
+  for (let k = 0; k <= 12; k++) { const u = k / 12; set(T, { x: r0.x + (r1.x - r0.x) * u, y: r0.y, z: r0.z }); step(); }
+  set(T, menu.buttonWorld('recenter', -0.004)); step(3);
+  ok('sliding in along the surface does not press', !calls.length, JSON.stringify(calls));
+  // fast poke: 3 cm per frame straight through
+  calls.length = 0;
+  set(T, menu.buttonWorld('reform', 0.08)); step(30);
+  for (const z of [0.05, 0.02, -0.01, -0.02]) { set(T, menu.buttonWorld('reform', z)); step(); }
+  ok('fast poke presses once', calls.filter((c) => c[0] === 'reform').length === 1, JSON.stringify(calls));
+  // toggles
+  calls.length = 0; sounds.length = 0;
+  set(T, menu.buttonWorld('sound', 0.06)); step(30);
+  for (let z = 0.06; z > -0.006; z -= 0.004) { set(T, menu.buttonWorld('sound', z)); step(); }
+  ok('sound toggle -> onSound(false)', calls.length === 1 && calls[0][0] === 'sound' && calls[0][1] === false, JSON.stringify(calls));
+  ok('toggle sound', sounds.includes('toggle'));
+  // hand from behind the panel moving toward the player: no press
+  calls.length = 0;
+  for (let z = -0.05; z < 0.05; z += 0.004) { set(T, menu.buttonWorld('mode-vacuum', z)); step(); }
+  ok('poke from behind does nothing', !calls.length);
+  // far from panel -> not blocked
+  set(T, { x: 0.6, y: 0.9, z: 0.5 }); step(20);
+  ok('far hand unblocked', T.blocked === false);
+  // mouse hands are ignored
+  T.source = 'mouse'; set(T, menu.buttonWorld('mode-vacuum', 0.01)); step(3);
+  ok('mouse source ignored', !T.blocked && menu.hover[1] === null);
+  T.source = 'synthetic';
+  // press() API + close button
+  calls.length = 0;
+  ok('press(id) returns true', menu.press('mode-vacuum') === true && calls[0][0] === 'mode' && calls[0][1] === 'vacuum');
+  ok('unknown id false', menu.press('nope') === false);
+  menu.press('close'); step(30);
+  ok('close button closes', !menu.isOpen && menu.anim === 0 && !menu.panel.visible);
+  ok('closed: tip at the old spot is not blocked', (set(T, menu.buttonWorld('mode-vacuum', 0.01)), step(2), !T.blocked));
+  // autoClose after a mode press
+  menu.autoClose = true; menu.open(); step(40);
+  menu.press('mode-blackhole'); step(Math.ceil(0.6 / DT));
+  ok('auto-close after picking a mode', !menu.isOpen);
+  // buttons are >= 4 cm
+  const small = Object.entries(menu.buttons).filter(([, b]) => Math.min(b.w, b.h) < 0.0399).map(([k]) => k);
+  ok('every button >= 4 cm', !small.length, small.join(','));
+  // NaN safety
+  set(T, { x: NaN, y: 1, z: 0 }); step(2);
+  menu.update(NaN, HS, { x: NaN, y: 0, z: 0 }, null);
+  ok('NaN input survives', Number.isFinite(menu.panel.position.x));
+
+  /* ---- wrist button ---- */
+  handsOff(); calls.length = 0; sounds.length = 0;
+  menu.close(); menu.update(1, hands, HEAD, FWD); run(0.3);
+  watchPose(0); run(0.5);
+  ok('wrist button visible when the back of the wrist faces the head', menu.wrist.visible && menu.wrist.hand === 0);
+  const Wb = { x: menu.wrist.x, y: menu.wrist.y, z: menu.wrist.z };
+  const n0 = hands[0].normal, out = { x: -n0.x, y: -n0.y, z: -n0.z };
+  const along = (d) => ({ x: Wb.x + out.x * d, y: Wb.y + out.y * d, z: Wb.z + out.z * d });
+  const dirIn = { x: n0.x, y: n0.y, z: n0.z };
+  for (let d = 0.08; d > 0.012; d -= 0.004) { pointAt(1, along(d), dirIn, { x: 0.3, y: -1, z: 0 }); frame(); }
+  ok('poker near wrist button is blocked', hands[1].blocked === true);
+  ok('wrist hand not blocked', hands[0].blocked === false);
+  ok('not opened before touching', !menu.isOpen);
+  for (let d = 0.012; d > -0.01; d -= 0.003) { pointAt(1, along(d), dirIn, { x: 0.3, y: -1, z: 0 }); frame(); }
+  ok('wrist poke opens the menu', menu.isOpen && sounds.includes('open'));
+  for (let d = -0.01; d < 0.012; d += 0.003) { pointAt(1, along(d), dirIn, { x: 0.3, y: -1, z: 0 }); frame(); }
+  for (let d = 0.012; d > -0.01; d -= 0.003) { pointAt(1, along(d), dirIn, { x: 0.3, y: -1, z: 0 }); frame(); }
+  ok('no toggle without pulling back', menu.isOpen);
+  for (let d = -0.01; d < 0.06; d += 0.004) { pointAt(1, along(d), dirIn, { x: 0.3, y: -1, z: 0 }); frame(); }
+  run(0.7);
+  for (let d = 0.06; d > -0.01; d -= 0.003) { pointAt(1, along(d), dirIn, { x: 0.3, y: -1, z: 0 }); frame(); }
+  ok('second wrist poke closes', !menu.isOpen && sounds.includes('close'));
+  // palm toward the face (button facing away): hidden, cannot be pressed
+  handsOff(); run(0.3);
+  const at = { x: -0.06, y: HEAD.y - 0.32, z: HEAD.z - 0.33 };
+  const toHead = norm({ x: HEAD.x - at.x, y: HEAD.y - at.y, z: HEAD.z - at.z });
+  handFrameQuat(toHead, ortho(toHead, { x: 1, y: 0.1, z: -0.2 }), _q);
+  tracker.setSynthetic(0, { handedness: 'left', palm: [at.x, at.y, at.z], quat: [_q.x, _q.y, _q.z, _q.w], curl: 0.2 });
+  run(0.5);
+  ok('palm toward the face hides the wrist button', !menu.wrist.visible);
+  // right wrist when the left hand is not tracked
+  handsOff(); run(0.5); watchPose(1, { x: 0.06, y: HEAD.y - 0.32, z: HEAD.z - 0.33 }); run(0.5);
+  ok('falls back to the right wrist', menu.wrist.visible && menu.wrist.hand === 1);
+  handsOff(); run(0.5);
+  menu.autoClose = true;
+  return res;
+}
+
+window.__H = { ready: false, shot, grid, pokeTests, menu, hud, sim, THREE, frame, run, pointAt, watchPose, handsOff, setTheme,
+  hasViews: { sim: !!sim, orbs: !!orbs, env: !!env, hands: !!hv } };
+await new Promise((r) => { let done = false; onFontsReady(() => { if (!done) { done = true; r(); } }); setTimeout(() => { if (!done) { done = true; r(); } }, 4000); });
+if (sim) { for (let i = 0; i < 90; i++) frame(); }
+window.__H.fonts = [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family + ' ' + f.weight);
+window.__H.ready = true;
+
+if (qs.get('live')) {
+  renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight;
+  setTheme(theme.id); menu.open(); run(0.4);
+  const ids = Object.keys(menu.buttons);
+  let t = 0;
+  renderer.setAnimationLoop(() => {
+    t += DT;
+    const id = ids[Math.floor(t / 1.6) % ids.length], u = (t % 1.6) / 1.6;
+    const z = 0.06 - 0.075 * Math.sin(Math.min(1, u * 1.4) * Math.PI);
+    if (id !== 'close' && id !== 'exit') pointAt(1, menu.buttonWorld(id, z), { x: 0.05, y: -0.25, z: -1 });
+    frame();
+    if (!menu.isOpen) menu.open();
+    lookAt(menu.toWorld(0, -0.01, 0, _w), 60);
+    renderer.render(scene, cam);
+  });
+}
+</script>
+</body>
+</html>

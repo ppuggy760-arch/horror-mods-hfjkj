@@ -1,0 +1,20 @@
+{
+  "name": "ORBHOLE — zero-gravity orbs for your hands",
+  "short_name": "ORBHOLE",
+  "description": "A hand-tracked VR toy for Meta Quest: 300 glowing orbs float in a glass box in zero gravity. Close your hand into a black hole, pull them in, snap it open and blow them everywhere.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#05060f",
+  "theme_color": "#05060f",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

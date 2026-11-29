@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sim view (dev)</title>
+<!-- Dev harness for src/sim.js: drives the synthetic hands from tools/sim-test.mjs and draws the orbs with
+     plain three.js (spheres + velocity streaks + glass box) so motion can be judged from screenshots.
+     Driven by tools/dev/sim-shots.cjs (Playwright); also usable by hand: ?scn=explode -->
+<style>html,body{margin:0;background:#05060d;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { World, qHand, qAxis, qMul, captureBall, DT, HEAD } from '../sim-test.mjs';
+import { ORB } from '../../src/sim.js';
+import { THEMES, hexToLinear } from '../../src/config.js';
+
+const W = 1600, H = 900;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.setPixelRatio(1);
+renderer.autoClear = false;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#05060d');
+scene.add(new THREE.HemisphereLight('#8fb0ff', '#100818', 1.2));
+const key = new THREE.DirectionalLight('#ffffff', 2.2); key.position.set(0.5, 2.5, 1.5); scene.add(key);
+
+const theme = THEMES[0];
+const baseCols = theme.base.map(hexToLinear), accent = hexToLinear(theme.accent[0]);
+let world = null, sim = null;
+const N = 300, R = 0.013;
+const geo = new THREE.IcosahedronGeometry(1, 2);
+const mat = new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.1, vertexColors: false });
+const orbs = new THREE.InstancedMesh(geo, mat, N);
+orbs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
+orbs.frustumCulled = false;
+scene.add(orbs);
+// emissive glow via onBeforeCompile: emissive = instance colour * glow factor packed in color brightness
+mat.onBeforeCompile = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>',
+    '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.55;');
+};
+const streakGeo = new THREE.BufferGeometry();
+const sPos = new Float32Array(N * 6), sCol = new Float32Array(N * 6);
+streakGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+streakGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
+const streaks = new THREE.LineSegments(streakGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+streaks.frustumCulled = false;
+scene.add(streaks);
+// hand colliders
+const handMat = new THREE.MeshStandardMaterial({ color: '#8fe9ff', transparent: true, opacity: 0.35, roughness: 0.6, depthWrite: false });
+const handMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), handMat, 128);
+handMesh.frustumCulled = false;
+scene.add(handMesh);
+// glass box
+const boxGroup = new THREE.Group(); scene.add(boxGroup);
+const boxEdges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: '#3de8ff', transparent: true, opacity: 0.7 }));
+const boxFaces = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#3de8ff', transparent: true, opacity: 0.035, side: THREE.BackSide, depthWrite: false }));
+boxGroup.add(boxEdges, boxFaces);
+const floorGrid = new THREE.GridHelper(2.6, 26, '#1d3050', '#101a2c'); scene.add(floorGrid);
+// wall hit markers
+const hitMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+const hits = []; for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), hitMat.clone()); m.visible = false; scene.add(m); hits.push({ m, t: -9 }); }
+let hitI = 0;
+
+const camHead = new THREE.PerspectiveCamera(80, W / H, 0.02, 50);
+const camSide = new THREE.PerspectiveCamera(55, W / H, 0.02, 50);
+const camTop = new THREE.PerspectiveCamera(60, W / H, 0.02, 50);
+const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), col = new THREE.Color();
+
+function sync() {
+  const s = sim;
+  for (let i = 0; i < N; i++) {
+    const sc = s.state[i] === ORB.DEAD ? 0 : s.scale[i] * R;
+    tmpP.set(s.px[i], s.py[i], s.pz[i]); tmpS.setScalar(Math.max(sc, 1e-5));
+    tmpM.compose(tmpP, tmpQ, tmpS); orbs.setMatrixAt(i, tmpM);
+    const c = s.kind[i] ? accent : baseCols[s.seed[i] % baseCols.length];
+    const g = 0.45 + s.glow[i] * 0.6;
+    orbs.instanceColor.setXYZ(i, c[0] * g, c[1] * g, c[2] * g);
+    const vx = s.vx[i], vy = s.vy[i], vz = s.vz[i], L = Math.min(0.12, 0.035);
+    sPos.set([s.px[i], s.py[i], s.pz[i], s.px[i] - vx * L, s.py[i] - vy * L, s.pz[i] - vz * L], i * 6);
+    const k = s.state[i] === ORB.DEAD ? 0 : Math.min(1, Math.hypot(vx, vy, vz) * 0.4);
+    sCol.set([c[0] * k, c[1] * k, c[2] * k, 0, 0, 0], i * 6);
+  }
+  orbs.instanceMatrix.needsUpdate = true; orbs.instanceColor.needsUpdate = true;
+  streakGeo.attributes.position.needsUpdate = true; streakGeo.attributes.color.needsUpdate = true;
+  let h = 0;
+  for (const hs of world.input.hands) {
+    if (!hs.present) continue;
+    for (let c = 0; c < hs.colliderCount && h < 128; c++, h++) {
+      tmpP.set(hs.colliders[c * 7], hs.colliders[c * 7 + 1], hs.colliders[c * 7 + 2]); tmpS.setScalar(hs.colliders[c * 7 + 3]);
+      tmpM.compose(tmpP, tmpQ, tmpS); handMesh.setMatrixAt(h, tmpM);
+    }
+  }
+  handMesh.count = h; handMesh.instanceMatrix.needsUpdate = true;
+  const b = s.box;
+  boxGroup.position.set(b.cx, b.cy, b.cz); boxGroup.rotation.set(0, b.yaw, 0); boxGroup.scale.set(2 * b.hx, 2 * b.hy, 2 * b.hz);
+  floorGrid.position.set(b.cx, 0.001, b.cz); floorGrid.rotation.y = b.yaw;
+  for (const e of s.events) if (e.type === 'wall') {
+    const hh = hits[hitI++ % hits.length]; hh.t = world.t; hh.m.position.set(e.x, e.y, e.z);
+    hh.m.lookAt(e.x + e.nx, e.y + e.ny, e.z + e.nz); hh.s = Math.min(1, e.speed / 3);
+  }
+  for (const hh of hits) {
+    const age = world.t - hh.t; hh.m.visible = age >= 0 && age < 0.6;
+    if (hh.m.visible) { const r = 0.02 + 0.25 * (age / 0.6); hh.m.scale.setScalar(r); hh.m.material.opacity = (1 - age / 0.6) * 0.9 * (hh.s || 0.5); }
+  }
+  const hd = world.input.head;
+  camHead.position.set(hd.x, hd.y, hd.z);
+  camHead.lookAt(s.anchor.x, s.anchor.y + 0.05, s.anchor.z);
+  camSide.position.set(b.cx + 2.6, 1.9, b.cz + 2.4);
+  camSide.lookAt(b.cx, 1.1, b.cz - 0.2);
+  camTop.position.set(s.anchor.x + 0.25, s.anchor.y + 0.9, s.anchor.z + 0.02);
+  camTop.lookAt(s.anchor.x + 0.25, s.anchor.y, s.anchor.z);
+}
+
+/* ---- scenarios: each returns a stepper(t) that is called every frame before the sim steps ---- */
+const scenarios = {
+  idle(w) { return () => {}; },
+  capture(w) {
+    const A = w.sim.anchor, Hh = w.Rh;
+    Hh.present = true; Hh.setPose([A.x + 0.45, A.y, A.z], [-1, 0, 0], [0, 0, -1]); Hh.curlTarget = 0;
+    let t0 = null;
+    return (t) => { if (t > 0.05 && t0 === null) { t0 = t; Hh.curlTarget = 1; Hh.curlSpeed = 4; } };
+  },
+  explode(w) {
+    const A = w.sim.anchor, Hh = w.Rh;
+    Hh.present = true; Hh.setPose([A.x + 0.45, A.y, A.z], [-1, 0, 0], [0, 0, -1]); Hh.curlTarget = 1; Hh.curlSpeed = 4;
+    const from = [A.x + 0.45, A.y, A.z], to = [0.12, 1.28, -0.22];
+    const q0 = Hh.q.slice(), q1 = qHand([0.15, 0.25, -1], [0, 1, 0]);
+    return (t) => {
+      if (t > 1.3 && t < 2.1) { const u = Math.min(1, (t - 1.3) / 0.6), e = u * u * (3 - 2 * u); Hh.palm = from.map((c, k) => c + (to[k] - c) * e); Hh.q = u > 0.5 ? q1 : q0; }
+      if (t > 2.4 && Hh.curlTarget === 1) { Hh.curlTarget = 0; Hh.curlSpeed = 12; window.__snapT = t; }
+      if (t > 2.6) { Hh.palm = [Hh.palm[0] + 0.004, Hh.palm[1] - 0.002, Hh.palm[2] + 0.004]; if (t > 2.9) Hh.present = false; }
+    };
+  },
+  throw(w) {
+    const A = w.sim.anchor, Hh = w.Rh;
+    Hh.present = true; Hh.setPose([A.x + 0.45, A.y, A.z], [-1, 0, 0], [0, 0, -1]); Hh.curlTarget = 1; Hh.curlSpeed = 4;
+    let st = null;
+    return (t) => {
+      if (t > 1.2 && t < 2.0) { if (!st) st = Hh.palm.slice(); const u = (t - 1.2); Hh.palm = [st[0] - 1.6 * u, st[1] + 0.6 * u, st[2] - 0.5 * u]; }
+      if (t > 1.45 && Hh.curlTarget === 1) { Hh.curlTarget = 0; Hh.curlSpeed = 2.2; }
+      if (t > 2.2) Hh.present = false;
+    };
+  },
+  sculpt(w) {
+    const A = w.sim.anchor, Hh = w.Rh;
+    w.sim.setMode('sculpt');
+    Hh.present = true; Hh.setPose([A.x + 0.2, A.y, A.z], [-1, 0, 0], [0, 0, -1]); Hh.curlTarget = 0;
+    const st0 = Hh.palm.slice(); let pS = null, qS = null;
+    return (t) => {
+      if (t < 0.5) Hh.palm = [st0[0] - 0.1 * Math.min(1, t / 0.5), st0[1], st0[2]];
+      if (t > 0.9 && t < 1.0) { Hh.curlTarget = 1; Hh.curlSpeed = 5; }
+      if (t > 1.3 && t < 2.5) { if (!pS) { pS = Hh.palm.slice(); qS = Hh.q.slice(); } const u = Math.min(1, (t - 1.3) / 1.0), e = u * u * (3 - 2 * u);
+        Hh.palm = [pS[0] + 0.3 * e, pS[1] + 0.18 * e, pS[2] + 0.08 * e]; Hh.q = qMul(qAxis(0, 1, 0, Math.PI / 2 * e), qS); }
+      if (t > 2.6 && Hh.curlTarget === 1) { Hh.curlTarget = 0; Hh.curlSpeed = 2; }
+      if (t > 3.2 && t < 3.8) Hh.palm = [Hh.palm[0] + 0.006, Hh.palm[1] + 0.002, Hh.palm[2] + 0.006];
+    };
+  },
+  vacuum(w) {
+    const A = w.sim.anchor, Hh = w.Rh;
+    w.sim.setMode('vacuum');
+    Hh.present = true; Hh.setPose([A.x + 0.42, A.y + 0.05, A.z + 0.05], [-1, -0.1, -0.1], [0, 0, -1]); Hh.curlTarget = 0;
+    return (t) => { if (t > 0.05 && t < 3.0) { Hh.curlTarget = 1; Hh.curlSpeed = 5; } if (t > 3.0) { Hh.curlTarget = 0; Hh.curlSpeed = 3; } };
+  },
+  reform(w) {
+    w.sim.autoReform = false;
+    const s = w.sim;
+    // scatter everything first
+    for (let i = 0; i < s.n; i++) { s.vx[i] = (Math.random() - 0.5) * 6; s.vy[i] = (Math.random() - 0.5) * 6; s.vz[i] = (Math.random() - 0.5) * 6; s._idle[i] = 0; }
+    return (t) => { if (t > 3 && !window.__ref) { window.__ref = 1; s.reset(true); } };
+  },
+};
+let stepper = null;
+window.setup = (name) => {
+  world = new World(); sim = world.sim; world.track = false;
+  world.input.head = { ...HEAD };
+  stepper = scenarios[name](world);
+  for (const hh of hits) { hh.t = -9; hh.m.visible = false; }
+  window.__snapT = null; window.__ref = 0;
+  sync(); return true;
+};
+window.advanceTo = (t) => {
+  while (world.t < t - 1e-9) { stepper(world.t); world.frames(1); }
+  sync(); return { t: world.t, held: sim.held.slice(), alive: sim.alive, score: sim.score, inflow: sim.inflow.slice(), snapT: window.__snapT };
+};
+// draw the current state into grid cell (cx, cy) of (nx, ny), from the head or the side camera
+window.drawCell = (cx, cy, nx, ny, view, label) => {
+  const w = W / nx, h = H / ny;
+  const cam = view === 'side' ? camSide : view === 'top' ? camTop : camHead;
+  cam.aspect = w / h; cam.updateProjectionMatrix();
+  renderer.setViewport(cx * w, (ny - 1 - cy) * h, w, h);
+  renderer.setScissor(cx * w, (ny - 1 - cy) * h, w, h);
+  renderer.setScissorTest(true);
+  renderer.clear();
+  renderer.render(scene, cam);
+  renderer.setScissorTest(false);
+  if (label) labels.push({ x: cx * w + 8, y: cy * h + 20, text: label });
+  return true;
+};
+const labels = [];
+window.finish = () => {
+  // overlay labels on a 2D canvas on top
+  const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+  c2.style.cssText = 'position:absolute;left:0;top:0';
+  const g = c2.getContext('2d'); g.font = '16px sans-serif'; g.fillStyle = '#ffd21f';
+  for (const l of labels) g.fillText(l.text, l.x, l.y);
+  document.body.appendChild(c2);
+  labels.length = 0;
+  return true;
+};
+window.clearAll = () => { renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.clear(); document.querySelectorAll('canvas+canvas').forEach(c => c.remove()); return true; };
+window.ready = true;
+const q = new URLSearchParams(location.search).get('scn');
+if (q) { window.setup(q); window.advanceTo(+(new URLSearchParams(location.search).get('t') || 1)); window.drawCell(0, 0, 1, 1, 'head', q); }
+</script>
+</body>
+</html>

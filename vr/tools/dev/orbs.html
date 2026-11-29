@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbs view (dev)</title>
+<!-- Dev harness for src/orbs-view.js + src/fx.js. A FAKE sim (same arrays as SPEC OrbSim) is animated by
+     simple scripted scenarios: blob, ball, explode, vacuum, throw, close. Driven by tools/dev/orbs-shots.cjs
+     (Playwright) through window.H: shot(), cell() (contact sheets), passthrough(on) (transparent canvas over a
+     fake room, like MR), bench() (CPU ms of update()), robust() (garbage args / NaN data never throw or reach
+     the GPU). Cameras: head, near, side, close (0.25 m), stereo / stereo-close (an ArrayCamera, as in XR).
+     Also usable by hand: orbs.html?scn=explode&theme=lava&live=1 -->
+<style>
+  html, body { margin: 0; background: #020309; overflow: hidden; }
+  canvas { display: block; }
+  #lab { position: fixed; left: 10px; top: 8px; color: #9ab; font: 13px/1.3 monospace; pointer-events: none; white-space: pre; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<div id="lab"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbsView } from '../../src/orbs-view.js';
+import { FX } from '../../src/fx.js';
+import { THEMES, themeById, N, R, ACCENT_FRAC, BOX_W, BOX_H, BOX_D, BOX_Z_OFFSET, hexToLinear } from '../../src/config.js';
+
+const qs = new URLSearchParams(location.search);
+const W = +(qs.get('w') || 1280), Hh = +(qs.get('h') || 720);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, Hh, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.setScissorTest(false);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#020309');
+
+const ANCHOR = new THREE.Vector3(0, 1.15, -0.45);
+const HEAD = new THREE.Vector3(0, 1.45, 0.3);
+
+/* ---------------- fake sim: exactly the SPEC arrays ---------------- */
+let rs = 12345;
+function rand() { let t = (rs = (rs + 0x6d2b79f5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+const sim = {
+  n: N, r: R,
+  px: new Float32Array(N), py: new Float32Array(N), pz: new Float32Array(N),
+  vx: new Float32Array(N), vy: new Float32Array(N), vz: new Float32Array(N),
+  scale: new Float32Array(N).fill(1), glow: new Float32Array(N), state: new Uint8Array(N),
+  owner: new Uint8Array(N).fill(255), kind: new Uint8Array(N), seed: new Uint8Array(N),
+  anchor: { x: ANCHOR.x, y: ANCHOR.y, z: ANCHOR.z }, centroid: { x: ANCHOR.x, y: ANCHOR.y, z: ANCHOR.z }, blobRadius: 0.1,
+};
+for (let i = 0; i < N; i++) { sim.seed[i] = (rand() * 256) | 0; }
+function rollKinds() { for (let i = 0; i < N; i++) sim.kind[i] = 0; const na = Math.round(N * ACCENT_FRAC); let c = 0; while (c < na) { const i = (rand() * N) | 0; if (!sim.kind[i]) { sim.kind[i] = 1; c++; } } }
+rollKinds();
+
+/** Packed ball of k orbs (offsets from 0), relaxed so neighbours just touch. */
+function pack(k) {
+  const o = new Float32Array(k * 3), rb = R * Math.cbrt(k / 0.6);
+  for (let i = 0; i < k; i++) {
+    let x, y, z; do { x = rand() * 2 - 1; y = rand() * 2 - 1; z = rand() * 2 - 1; } while (x * x + y * y + z * z > 1);
+    o[i * 3] = x * rb; o[i * 3 + 1] = y * rb; o[i * 3 + 2] = z * rb;
+  }
+  for (let it = 0; it < 140; it++) {
+    for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) {
+      const dx = o[j * 3] - o[i * 3], dy = o[j * 3 + 1] - o[i * 3 + 1], dz = o[j * 3 + 2] - o[i * 3 + 2];
+      const d2 = dx * dx + dy * dy + dz * dz; if (d2 >= 4 * R * R || d2 < 1e-12) continue;
+      const d = Math.sqrt(d2), c = (2 * R - d) * 0.5 / d;
+      o[i * 3] -= dx * c; o[i * 3 + 1] -= dy * c; o[i * 3 + 2] -= dz * c; o[j * 3] += dx * c; o[j * 3 + 1] += dy * c; o[j * 3 + 2] += dz * c;
+    }
+    for (let i = 0; i < k * 3; i++) o[i] *= 0.996;
+  }
+  return o;
+}
+const REST = pack(N);
+const BALLS = {};
+function ballOf(k) { return BALLS[k] || (BALLS[k] = pack(k)); }
+
+/* ---------------- views under test ---------------- */
+let theme = themeById(qs.get('theme') || 'nebula');
+const view = new OrbsView(sim, theme);
+const fx = new FX();
+scene.add(view.object, fx.object);
+
+/* ---------------- backdrop: gradient sky + stars, floor ring, glass box edges (context only) ---------------- */
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false,
+  uniforms: { top: { value: new THREE.Color() }, bottom: { value: new THREE.Color() }, neb: { value: new THREE.Color() } },
+  vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform vec3 top, bottom, neb; varying vec3 vD;
+    float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719))) * 43758.5453); }
+    void main(){ vec3 d = normalize(vD); vec3 c = mix(bottom, top, smoothstep(-0.3, 0.7, d.y));
+      c += neb * 0.05 * smoothstep(0.6, 1.0, sin(d.x*3.+d.y*2.)*0.5+0.5);
+      vec3 q = floor(d * 260.); float s = step(0.9965, h(q)); c += vec3(s * 0.6);
+      gl_FragColor = vec4(c, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), skyMat));
+const floor = new THREE.Mesh(new THREE.RingGeometry(1.22, 1.3, 96), new THREE.MeshBasicMaterial({ color: '#3de8ff', transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+const floorDisc = new THREE.Mesh(new THREE.CircleGeometry(1.22, 96), new THREE.MeshBasicMaterial({ color: '#05070f' }));
+floorDisc.rotation.x = -Math.PI / 2; floorDisc.position.y = -0.001; scene.add(floorDisc);
+const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(BOX_W, BOX_H, BOX_D)), new THREE.LineBasicMaterial({ color: '#3de8ff', transparent: true, opacity: 0.35 }));
+box.position.set(ANCHOR.x, BOX_H / 2, ANCHOR.z + BOX_Z_OFFSET); scene.add(box);
+function applyBackdrop(t) {
+  const lin = (h) => new THREE.Color().setRGB(...hexToLinear(h));
+  skyMat.uniforms.top.value.copy(lin(t.sky.top)); skyMat.uniforms.bottom.value.copy(lin(t.sky.bottom)); skyMat.uniforms.neb.value.copy(lin(t.sky.neb1));
+  floor.material.color.copy(lin(t.floor)); box.material.color.copy(lin(t.floor));
+}
+applyBackdrop(theme);
+
+/* ---------------- cameras ---------------- */
+const cams = {
+  head: new THREE.PerspectiveCamera(70, W / Hh, 0.02, 200),
+  close: new THREE.PerspectiveCamera(80, W / Hh, 0.02, 200),
+  side: new THREE.PerspectiveCamera(55, W / Hh, 0.02, 200),
+  near: new THREE.PerspectiveCamera(60, W / Hh, 0.02, 200),
+};
+cams.head.position.copy(HEAD); cams.head.lookAt(ANCHOR.x + 0.05, ANCHOR.y + 0.02, ANCHOR.z);
+cams.side.position.set(0.95, 1.4, -0.1); cams.side.lookAt(ANCHOR.x + 0.05, ANCHOR.y, ANCHOR.z + 0.1);
+cams.near.position.set(0.05, 1.27, -0.05); cams.near.lookAt(ANCHOR.x + 0.03, ANCHOR.y + 0.01, ANCHOR.z);
+cams.close.position.copy(HEAD); cams.close.lookAt(HEAD.x, HEAD.y - 0.12, HEAD.z - 1);
+for (const c of Object.values(cams)) c.updateMatrixWorld();
+// stereo: an ArrayCamera with two eyes side by side (exactly how three renders XR) to prove nothing is mono-CPU
+const eyeL = new THREE.PerspectiveCamera(80, (W / 2) / Hh, 0.02, 200), eyeR = eyeL.clone();
+eyeL.viewport = new THREE.Vector4(0, 0, W / 2, Hh); eyeR.viewport = new THREE.Vector4(W / 2, 0, W / 2, Hh);
+const stereo = new THREE.ArrayCamera([eyeL, eyeR]);
+function placeStereo(from) {
+  stereo.position.copy(from.position); stereo.quaternion.copy(from.quaternion); stereo.updateMatrixWorld();
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(from.quaternion);
+  for (const [e, s] of [[eyeL, -1], [eyeR, 1]]) {
+    e.position.copy(from.position).addScaledVector(right, s * 0.032); e.quaternion.copy(from.quaternion); e.updateMatrixWorld();
+    e.matrixWorldInverse.copy(e.matrixWorld).invert();
+  }
+}
+
+/* ---------------- scenarios ---------------- */
+const ST = { FREE: 0, HELD: 1, GRABBED: 2, CONSUMING: 3, DEAD: 4, SPAWNING: 5 };
+let scn = 'blob', T = 0, P = {};
+const tmp = new THREE.Vector3(), q = new THREE.Quaternion(), ax = new THREE.Vector3();
+const restPos = (i, t, out) => {
+  // breathing blob: slow rotation about the vertical axis + tiny bob
+  const a = t * 0.09, c = Math.cos(a), s = Math.sin(a);
+  const ox = REST[i * 3], oy = REST[i * 3 + 1], oz = REST[i * 3 + 2];
+  out.set(ANCHOR.x + ox * c + oz * s, ANCHOR.y + oy + 0.006 * Math.sin(t * 0.7), ANCHOR.z - ox * s + oz * c);
+  return out;
+};
+const NORMAL = new THREE.Vector3(-0.35, 0.1, -0.93).normalize();      // palm facing the blob
+function coreFor(name) {
+  if (name === 'close') return new THREE.Vector3(HEAD.x, HEAD.y - 0.06, HEAD.z - 0.25);
+  return new THREE.Vector3(0.16, 1.2, -0.2);
+}
+function setPos(i, x, y, z, dt) {
+  if (dt > 0) { sim.vx[i] = (x - sim.px[i]) / dt; sim.vy[i] = (y - sim.py[i]) / dt; sim.vz[i] = (z - sim.pz[i]) / dt; }
+  sim.px[i] = x; sim.py[i] = y; sim.pz[i] = z;
+}
+function decayGlow(i, dt, target = 0) {
+  const sp = Math.hypot(sim.vx[i], sim.vy[i], sim.vz[i]);
+  const gT = Math.max(target, Math.min(1.1, sp * 0.2)), g = sim.glow[i];
+  sim.glow[i] = g > gT ? gT + (g - gT) * Math.exp(-2.2 * dt) : g + (gT - g) * (1 - Math.exp(-6 * dt));
+}
+
+function setup(name, opts = {}) {
+  scn = name; T = 0; P = { ...opts };
+  rs = 777; fx.clear();
+  for (let i = 0; i < N; i++) {
+    restPos(i, 0, tmp); sim.px[i] = tmp.x; sim.py[i] = tmp.y; sim.pz[i] = tmp.z;
+    sim.vx[i] = sim.vy[i] = sim.vz[i] = 0; sim.scale[i] = 1; sim.glow[i] = 0.05; sim.state[i] = ST.FREE; sim.owner[i] = 255;
+  }
+  P.core = coreFor(name);
+  P.held = name === 'close' ? 150 : name === 'explode' ? 220 : name === 'throw' ? 200 : name === 'ball' ? 150 : 0;
+  P.ball = P.held ? ballOf(P.held) : null;
+  P.ballR = P.held ? R * Math.cbrt(P.held / 0.6) + 0.004 : 0;
+  P.timer = new Float32Array(N); P.from = new Float32Array(N * 3);
+  P.snapT = name === 'explode' ? 0.25 : Infinity;
+  if (P.held) for (let i = 0; i < P.held; i++) { sim.state[i] = ST.HELD; sim.owner[i] = 1; }
+  if (name === 'ball') for (let i = P.held; i < N; i++) P.timer[i] = rand() * 1.2; // inflow start delays
+  if (name === 'vacuum') for (let i = 0; i < N; i++) P.timer[i] = 0.2 + rand() * 6.0;   // ~50 consumes/s
+  step(0);
+}
+
+function step(dt) {
+  T += dt;
+  const C = P.core;
+  for (let i = 0; i < N; i++) {
+    const st = sim.state[i];
+    if (scn === 'blob' || (st === ST.FREE && !['ball', 'vacuum', 'explode', 'throw', 'close'].includes(scn))) {
+      restPos(i, T, tmp); setPos(i, tmp.x, tmp.y, tmp.z, dt);
+      decayGlow(i, dt);
+      continue;
+    }
+    if (st === ST.HELD) {
+      // packed ball spinning around the palm normal (3 rad/s), glowing with charge
+      const o = P.ball; ax.copy(NORMAL); q.setFromAxisAngle(ax, T * 3.0);
+      tmp.set(o[i * 3], o[i * 3 + 1], o[i * 3 + 2]).applyQuaternion(q);
+      let cx = C.x, cy = C.y, cz = C.z;
+      if (scn === 'throw') { cx += -2.6 * T; cy += 0.5 * T; cz += -1.2 * T; }
+      setPos(i, cx + tmp.x, cy + tmp.y, cz + tmp.z, dt);
+      sim.glow[i] = 1.15 + 0.15 * Math.sin(T * 5 + i);
+      if (scn === 'explode' && T >= P.snapT) {
+        // blast: direction from the core biased along the palm normal, speeds 2.2..6 m/s, zero-g drag 0.22/s
+        sim.state[i] = ST.FREE;
+        const dx = sim.px[i] - C.x + (rand() - 0.5) * 0.35 * 0.05, dy = sim.py[i] - C.y + (rand() - 0.5) * 0.35 * 0.05, dz = sim.pz[i] - C.z + (rand() - 0.5) * 0.35 * 0.05;
+        const l = Math.hypot(dx, dy, dz) || 1; let ux = dx / l + NORMAL.x * 0.8, uy = dy / l + NORMAL.y * 0.8, uz = dz / l + NORMAL.z * 0.8;
+        let l2 = Math.hypot(ux, uy, uz) || 1; ux /= l2; uy /= l2; uz /= l2; l2 = 1;
+        // like the sim: never blast toward the face (reflect directions that point at the head)
+        const hx = HEAD.x - C.x, hy = HEAD.y - C.y, hz = HEAD.z - C.z, hl = Math.hypot(hx, hy, hz);
+        const dh = (ux * hx + uy * hy + uz * hz) / hl;
+        if (dh > 0.25) { ux -= 2 * dh * hx / hl; uy -= 2 * dh * hy / hl; uz -= 2 * dh * hz / hl; }
+        const sp = (2.2 + 3.8 * 0.9) * (0.7 + 0.6 * rand());
+        sim.vx[i] = ux / l2 * sp; sim.vy[i] = uy / l2 * sp; sim.vz[i] = uz / l2 * sp; sim.glow[i] = 1.6;
+      }
+      continue;
+    }
+    if (scn === 'explode') {
+      if (i < P.held) {
+        // free flight after the blast
+        const d = Math.exp(-0.22 * dt); sim.vx[i] *= d; sim.vy[i] *= d; sim.vz[i] *= d;
+        sim.px[i] += sim.vx[i] * dt; sim.py[i] += sim.vy[i] * dt; sim.pz[i] += sim.vz[i] * dt;
+        decayGlow(i, dt);
+      } else { restPos(i, T, tmp); setPos(i, tmp.x, tmp.y, tmp.z, dt); decayGlow(i, dt); }
+      continue;
+    }
+    if (scn === 'ball' || scn === 'close' || scn === 'throw') {
+      // stream from the blob into the ball along an accelerating spiral; stop at the ball surface
+      restPos(i, T, tmp);
+      const u = scn === 'ball' ? Math.max(0, Math.min(1, (T - P.timer[i]) / 0.9)) : 0;
+      const e = u * u * u;
+      const tx = C.x - tmp.x, ty = C.y - tmp.y, tz = C.z - tmp.z, d = Math.hypot(tx, ty, tz) || 1;
+      const stop = Math.max(0, 1 - (P.ballR + R) / d);
+      const k = Math.min(e, stop);
+      const sw = Math.sin(k * Math.PI) * 0.05;
+      setPos(i, tmp.x + tx * k + sw * tz / d, tmp.y + ty * k, tmp.z + tz * k - sw * tx / d, dt);
+      decayGlow(i, dt, u > 0 ? 0.25 : 0);
+      continue;
+    }
+    if (scn === 'vacuum') {
+      const tm = P.timer;
+      if (st === ST.FREE) {
+        restPos(i, T, tmp);
+        const u = Math.max(0, (T - tm[i]) / 0.55);
+        if (u <= 0) { setPos(i, tmp.x, tmp.y, tmp.z, dt); decayGlow(i, dt); continue; }
+        const e = Math.min(1, u * u);
+        const x = tmp.x + (C.x - tmp.x) * e, y = tmp.y + (C.y - tmp.y) * e, z = tmp.z + (C.z - tmp.z) * e;
+        setPos(i, x, y, z, dt); decayGlow(i, dt);
+        if (Math.hypot(C.x - x, C.y - y, C.z - z) < 0.035 || e >= 1) {
+          sim.state[i] = ST.CONSUMING; tm[i] = 0; P.from[i * 3] = x; P.from[i * 3 + 1] = y; P.from[i * 3 + 2] = z;
+          const c = view.colorOf(i, [0, 0, 0]);
+          fx.pop(C, c, sim.kind[i] === 1);
+        }
+      } else if (st === ST.CONSUMING) {
+        tm[i] += dt; const u = Math.min(1, tm[i] / 0.09);
+        setPos(i, P.from[i * 3] + (C.x - P.from[i * 3]) * u, P.from[i * 3 + 1] + (C.y - P.from[i * 3 + 1]) * u, P.from[i * 3 + 2] + (C.z - P.from[i * 3 + 2]) * u, dt);
+        sim.scale[i] = 1 - u; sim.glow[i] = 2;
+        if (u >= 1) { sim.state[i] = ST.DEAD; sim.scale[i] = 0; tm[i] = 0.25 + rand() * 0.95; }
+      } else if (st === ST.DEAD) {
+        tm[i] -= dt;
+        if (tm[i] <= 0) { sim.state[i] = ST.SPAWNING; tm[i] = 0; sim.kind[i] = rand() < ACCENT_FRAC ? 1 : 0; sim.glow[i] = 1; restPos(i, T, tmp); setPos(i, tmp.x, tmp.y, tmp.z, 0); sim.vx[i] = sim.vy[i] = sim.vz[i] = 0; }
+      } else if (st === ST.SPAWNING) {
+        tm[i] += dt; const u = Math.min(1, tm[i] / 0.3);
+        const c1 = 1.70158, c3 = c1 + 1; sim.scale[i] = Math.max(0, 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2));
+        restPos(i, T, tmp); setPos(i, tmp.x, tmp.y, tmp.z, dt); decayGlow(i, dt);
+        if (u >= 1) { sim.state[i] = ST.FREE; sim.scale[i] = 1; tm[i] = T + 2 + rand() * 6; }
+      }
+    }
+  }
+  // random orb–orb "clicks" in the resting blob light up single orbs
+  if (dt > 0 && (scn === 'blob' || scn === 'ball')) for (let k = 0; k < 2; k++) { const i = (rand() * N) | 0; if (sim.state[i] === ST.FREE && rand() < 0.5) sim.glow[i] = Math.min(2, sim.glow[i] + 0.5); }
+  // FX scripted on the timeline
+  if (scn === 'explode' && T >= P.snapT && !P.boomed) {
+    P.boomed = true;
+    const c = hexToLinear(theme.base[0]);
+    fx.explode(C, NORMAL, 0.95, c, 220);
+  }
+  if ((scn === 'vacuum' || scn === 'ball') && dt > 0) fx.inflow(C, NORMAL, hexToLinear(theme.base[0]), scn === 'vacuum' ? 0.9 : 0.6);
+  // centroid
+  let cx = 0, cy = 0, cz = 0, cn = 0;
+  for (let i = 0; i < N; i++) if (sim.state[i] === ST.FREE) { cx += sim.px[i]; cy += sim.py[i]; cz += sim.pz[i]; cn++; }
+  if (cn) { sim.centroid.x = cx / cn; sim.centroid.y = cy / cn; sim.centroid.z = cz / cn; }
+}
+
+function advance(sec, dt = 1 / 72, camName = 'head') {
+  const cam = cams[camName] || cams.head;
+  const steps = Math.max(0, Math.round(sec / dt));
+  for (let k = 0; k < steps; k++) { step(dt); view.update(dt, cam); fx.update(dt, cam); }
+}
+function render(camName = 'head') {
+  if (camName === 'stereo') { placeStereo(cams.head); renderer.render(scene, stereo); return; }
+  if (camName === 'stereo-close') { placeStereo(cams.close); renderer.render(scene, stereo); return; }
+  renderer.render(scene, cams[camName] || cams.head);
+}
+function setThemeH(id, wave = false, origin = null) {
+  theme = themeById(id); applyBackdrop(theme);
+  view.setTheme(theme, origin || sim.centroid);
+  if (!wave) advance(3.2);
+}
+function forceTheme(id) { theme = themeById(id); applyBackdrop(theme); view.setTheme(theme); for (let k = 0; k < 40; k++) view.update(0.1, cams.head); }
+function label(s) { document.getElementById('lab').textContent = s || ''; }
+
+let errors = [];
+const origErr = console.error.bind(console);
+console.error = (...a) => { errors.push(a.join(' ')); origErr(...a); };
+
+/** Mixed-reality look check: a fake bright "room" behind the orbs, sky/floor hidden like env.js does. */
+function passthrough(on) {
+  view.setPassthrough(on); fx.setPassthrough(on);
+  // like MR: transparent framebuffer (clear alpha 0) composited over the "room" (a CSS gradient behind the canvas)
+  scene.background = on ? null : new THREE.Color('#020309');
+  renderer.setClearColor(0x000000, on ? 0 : 1);
+  document.body.style.background = on ? 'linear-gradient(180deg,#b9b2a6 0%,#8d8579 55%,#5b544b 100%)' : '#020309';
+  for (const o of scene.children) if (o !== view.object && o !== fx.object && o !== box) o.visible = !on;
+}
+/** CPU cost of view.update + fx.update with full pools (ms per call). */
+function bench(frames = 600) {
+  setup('explode'); advance(0.4);
+  for (let k = 0; k < 8; k++) fx.explode(P.core, NORMAL, 1.2, [0.1, 0.7, 1], 300);
+  for (let k = 0; k < 40; k++) fx.pop(P.core, [1, 0.3, 0.1], k % 5 === 0);
+  const dt = 1 / 72, cam = cams.head;
+  let t0 = performance.now();
+  for (let k = 0; k < frames; k++) { view.setTheme(theme); view.update(dt, cam); }
+  const tv = (performance.now() - t0) / frames;
+  t0 = performance.now();
+  let maxN = 0;
+  for (let k = 0; k < frames; k++) {
+    if (k % 20 === 0) fx.explode(P.core, NORMAL, 1.2, [0.1, 0.7, 1], 300);
+    fx.inflow(P.core, NORMAL, [0.1, 0.7, 1], 1); fx.pop(P.core, [1, 0.3, 0.1], false);
+    fx.update(dt, cam); maxN = Math.max(maxN, fx.counts.sparks);
+  }
+  const tf = (performance.now() - t0) / frames;
+  return { viewMsWithWave: +tv.toFixed(4), fxMs: +tf.toFixed(4), maxSparks: maxN };
+}
+
+/** Robustness: garbage FX arguments and NaN sim data must never throw or put NaN into GPU buffers. */
+function robust() {
+  const bad = [null, undefined, NaN, {}, [], 'x', { x: NaN, y: 1, z: 2 }, [1, 2], { x: 1, y: 2, z: Infinity }];
+  let threw = 0;
+  const nanIn = (arr, n) => { for (let i = 0; i < n; i++) if (!Number.isFinite(arr[i])) return true; return false; };
+  const tryIt = (f) => { try { f(); } catch (e) { threw++; console.error('robust:', e.message); } };
+  for (const p of bad) for (const c of bad) {
+    tryIt(() => fx.burst(p, c, NaN, c, NaN)); tryIt(() => fx.shockwave(p, p, undefined, c));
+    tryIt(() => fx.flash(p, Infinity, c)); tryIt(() => fx.pop(p, c, c)); tryIt(() => fx.inflow(p, c, c, NaN));
+    tryIt(() => fx.explode(p, c, NaN, c, NaN));
+  }
+  const ok = { x: 0, y: 1.2, z: -0.3 };
+  tryIt(() => fx.burst(ok, { x: 0, y: 0, z: 0 }, 1, [1, 0, 0], 50)); tryIt(() => fx.shockwave(ok, { x: 0, y: 0, z: 0 }, 1, '#ff0000'));
+  tryIt(() => fx.shockwave(ok, null, 1, { r: 1, g: 0.5, b: 0 })); tryIt(() => fx.inflow(ok, null, null, 1));
+  tryIt(() => fx.pop(ok, [0, 0, 0], true)); tryIt(() => fx.explode(ok, { nx: 0, ny: 1, nz: 0 }, 9, [NaN, 1, 1], 9999));
+  for (let k = 0; k < 30; k++) fx.update(1 / 72, cams.head);
+  const sn = fx.counts.sparks, pn = fx.counts.sprites, rn = fx.counts.rings;
+  const fxRes = {
+    sparkNaN: nanIn(fx._aSPos.array, sn * 4) || nanIn(fx._aSVel.array, sn * 4) || nanIn(fx._aSCol.array, sn * 4),
+    spriteNaN: nanIn(fx._aPPos.array, pn * 4) || nanIn(fx._aPCol.array, pn * 4) || nanIn(fx._aPPar.array, pn * 4),
+    ringNaN: nanIn(fx._aRC.array, rn * 4) || nanIn(fx._aRCol.array, rn * 4) || nanIn(fx._aRU.array, rn * 3),
+    counts: fx.counts,
+  };
+  // NaN sim data
+  setup('blob');
+  sim.px[3] = NaN; sim.vy[4] = NaN; sim.glow[5] = NaN; sim.scale[6] = NaN; sim.vx[7] = Infinity;
+  view.update(1 / 72); view.update(NaN); view.update(-1); view.update(5);
+  for (let k = 0; k < 30; k++) { fx.update(1 / 72, cams.head); }
+  fx.update(NaN); fx.update(-3);
+  tryIt(() => view.setTheme('nope', { x: NaN })); tryIt(() => view.setTheme(null)); view.update(0.2);
+  const res = {
+    threw, ...fxRes,
+    viewNaN: nanIn(view._off, view._off.length) || nanIn(view._glow, view._glow.length) || nanIn(view._vel, view._vel.length) || nanIn(view._col, view._col.length),
+  };
+  render();
+  return res;
+}
+
+window.H = {
+  setup, advance, render, passthrough, bench, robust, setTheme: setThemeH, label, sim, view, fx, renderer, scene, cams, THREE,
+  /** one call per screenshot: { scn, theme, t, cam, wave: {to, at}, label } */
+  shot(o) {
+    if (o.theme && o.theme !== theme.id) forceTheme(o.theme);
+    setup(o.scn || 'blob');
+    if (o.wave) { advance(o.wave.at || 0.3, 1 / 72, o.cam); setThemeH(o.wave.to, true, o.wave.origin); advance((o.t || 1) - (o.wave.at || 0.3), 1 / 72, o.cam); }
+    else advance(o.t || 0.5, 1 / 72, o.cam);
+    label(o.label || '');
+    render(o.cam || 'head');
+    const info = { fx: fx.counts, errors: errors.slice(), calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+    errors = [];
+    return info;
+  },
+  /** draw a grid cell (for contact sheets) */
+  cell(o, cx, cy, nx, ny) {
+    if (o.theme && o.theme !== theme.id) forceTheme(o.theme);
+    setup(o.scn || 'blob');
+    if (o.wave) { advance(o.wave.at || 0.3); setThemeH(o.wave.to, true, o.wave.origin); advance((o.t || 1) - (o.wave.at || 0.3)); }
+    else advance(o.t || 0.5, 1 / 72, o.cam);
+    const w = W / nx, h = Hh / ny, x = cx * w, y = Hh - (cy + 1) * h;
+    const cam = cams[o.cam || 'head']; const asp = cam.aspect; cam.aspect = w / h; cam.updateProjectionMatrix();
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true);
+    renderer.render(scene, cam);
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, Hh);
+    cam.aspect = asp; cam.updateProjectionMatrix();
+  },
+  ready: true,
+};
+
+// manual / live mode
+const s0 = qs.get('scn');
+if (s0) { setup(s0); }
+if (qs.get('live')) {
+  let last = performance.now();
+  renderer.setAnimationLoop(() => {
+    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+    step(dt); view.update(dt, cams.head); fx.update(dt, cams.head); render(qs.get('cam') || 'head');
+    if (scn === 'explode' && T > 4) setup('explode');
+  });
+} else { setup(s0 || 'blob'); advance(0.5); render(); }
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "orbhole",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ORBHOLE: hand-tracked zero-gravity orbs in a glass box, a WebXR toy for Meta Quest.",
+  "type": "module",
+  "scripts": {
+    "serve": "npx --yes http-server -c-1 -p 8080 .",
+    "check": "node tools/check.mjs",
+    "test:sim": "node tools/sim-test.mjs",
+    "test:hands": "node tools/hands-test.mjs"
+  },
+  "devDependencies": {
+    "iwer": "^2.8.0",
+    "playwright": "1.63.0"
+  }
+}

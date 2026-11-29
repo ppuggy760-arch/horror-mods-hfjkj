@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ORBHOLE — zero-gravity orbs for your hands (Meta Quest VR)</title>
+<meta name="description" content="A hand-tracked VR toy for Meta Quest: 300 glowing orbs float in a glass box in zero gravity. Close your hand into a black hole, pull them in, then snap it open and blow them everywhere. Plays in the browser, no download — with a mouse too.">
+<meta name="theme-color" content="#05060f">
+<meta name="color-scheme" content="dark">
+<meta name="application-name" content="ORBHOLE">
+<meta name="apple-mobile-web-app-title" content="ORBHOLE">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ORBHOLE">
+<meta property="og:title" content="ORBHOLE — your hand is a black hole">
+<meta property="og:description" content="300 glowing orbs float in zero gravity. Close your hand to pull them in, snap it open to blow them everywhere. Hand-tracked VR for Meta Quest, right in the browser.">
+<meta property="og:image" content="assets/icon-512.png">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
+<meta property="og:image:alt" content="The ORBHOLE mark: a glowing black hole with orbs falling in">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="ORBHOLE — your hand is a black hole">
+<meta name="twitter:description" content="Hand-tracked zero-gravity orbs for Meta Quest. Pull, carry, explode. Plays in the browser.">
+<meta name="twitter:image" content="assets/icon-512.png">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@500;700;800&display=swap">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<link rel="modulepreload" href="vendor/three.module.min.js">
+<style>
+/* ===== tokens ===== */
+:root {
+  --bg: #04050d;
+  --ink: #f2f6ff;
+  --ink-2: rgba(226, 233, 255, 0.72);
+  --ink-3: rgba(214, 224, 255, 0.5);
+  --glass: rgba(15, 19, 44, 0.56);
+  --glass-2: rgba(9, 11, 28, 0.62);
+  --stroke: rgba(255, 255, 255, 0.12);
+  --stroke-2: rgba(255, 255, 255, 0.2);
+  --accent: #3de8ff;          /* theme.floor  (DomUI.setState updates these) */
+  --accent-2: #ff3df0;        /* theme.accent[0] */
+  --accent-3: #5b7cff;        /* theme.base[1] */
+  --accent-rgb: 61, 232, 255;
+  --accent-2-rgb: 255, 61, 240;
+  --on-accent: #031018;
+  --radius: 22px;
+  --font-display: 'Unbounded', 'Space Grotesk', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'Space Grotesk', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --pad-t: max(16px, env(safe-area-inset-top));
+  --pad-r: max(16px, env(safe-area-inset-right));
+  --pad-b: max(16px, env(safe-area-inset-bottom));
+  --pad-l: max(16px, env(safe-area-inset-left));
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font: 500 16px/1.45 var(--font-body);
+  background-color: var(--bg);
+  /* deep-space backdrop: visible before the 3D scene draws (and if WebGL is unavailable) */
+  background-image:
+    radial-gradient(60% 45% at 72% 42%, rgba(91, 124, 255, 0.28), transparent 70%),
+    radial-gradient(45% 35% at 82% 66%, rgba(255, 61, 240, 0.16), transparent 70%),
+    radial-gradient(70% 60% at 20% 10%, rgba(58, 43, 255, 0.16), transparent 70%),
+    linear-gradient(180deg, #03030c 0%, #070a22 55%, #0a0f2e 100%);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#stars {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.85;
+  background-image:
+    radial-gradient(1.4px 1.4px at 12% 18%, #fff 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 32% 72%, #cfe0ff 50%, transparent 51%),
+    radial-gradient(1.6px 1.6px at 56% 22%, #fff 50%, transparent 51%),
+    radial-gradient(1.1px 1.1px at 78% 54%, #dbe6ff 50%, transparent 51%),
+    radial-gradient(1.3px 1.3px at 90% 12%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 44% 46%, #b9c8ff 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 68% 88%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 6% 62%, #fff 50%, transparent 51%);
+  background-size: 420px 380px;
+}
+#scene {
+  position: fixed; inset: 0; z-index: 1;
+  width: 100%; height: 100%;
+  display: block; outline: none;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+body > canvas:not(#scene) { position: fixed; inset: 0; z-index: 1; display: block; touch-action: none; }
+button { font: inherit; color: inherit; }
+svg.i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+/* ===== shared glass ===== */
+.glass {
+  background: linear-gradient(180deg, rgba(26, 31, 66, 0.6), rgba(10, 12, 30, 0.6));
+  border: 1px solid var(--stroke);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass { background: linear-gradient(180deg, rgba(22, 26, 58, 0.94), rgba(10, 12, 30, 0.94)); }
+}
+
+/* ===== landing ===== */
+.landing {
+  position: fixed; inset: 0; z-index: 3;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+  padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l);
+  pointer-events: none;
+  transition: opacity 0.45s var(--ease), transform 0.45s var(--ease), visibility 0s linear 0s;
+}
+.landing.is-hidden { opacity: 0; transform: translateY(14px) scale(0.985); visibility: hidden; transition: opacity 0.35s var(--ease), transform 0.35s var(--ease), visibility 0s linear 0.35s; }
+.landing a, .landing button, .landing summary, .card { pointer-events: auto; }
+
+.brand { max-width: 560px; animation: rise 0.9s var(--ease) both; }
+.logo { display: flex; align-items: center; gap: 12px; margin: 0; }
+.logo .mark { width: clamp(46px, 12vw, 64px); height: auto; flex: none; filter: drop-shadow(0 0 18px rgba(var(--accent-rgb), 0.35)); }
+.wordmark {
+  margin: 0;
+  font: 800 clamp(34px, 9.6vw, 66px)/1 var(--font-display);
+  letter-spacing: 0.05em;
+  background: linear-gradient(100deg, #ffffff 0%, #eef7ff 45%, var(--accent) 78%, var(--accent-2) 120%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 22px rgba(var(--accent-rgb), 0.32));
+}
+.tagline { margin: 14px 0 0; max-width: 32ch; text-shadow: 0 1px 14px rgba(2, 3, 10, 0.9), 0 0 2px rgba(2, 3, 10, 0.6); font-size: clamp(15.5px, 4.2vw, 19px); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.tagline b { color: var(--ink); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.chips li {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 11px 6px 9px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; letter-spacing: 0.01em; color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.chips li::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.chips li:nth-child(2)::before { background: var(--accent-2); box-shadow: 0 0 10px var(--accent-2); }
+.chips li:nth-child(3)::before { background: var(--accent-3); box-shadow: 0 0 10px var(--accent-3); }
+
+.card {
+  width: 100%; max-width: 460px; padding: 14px; border-radius: 26px;
+  display: flex; flex-direction: column; gap: 10px;
+  animation: rise 0.9s 0.12s var(--ease) both;
+}
+.xr-actions { display: contents; }
+.btn {
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%;
+  min-height: 66px; padding: 11px 18px 11px 12px; border-radius: 18px;
+  border: 1px solid var(--stroke-2); cursor: pointer; text-align: left;
+  background: rgba(255, 255, 255, 0.055);
+  transition: transform 0.18s var(--ease), box-shadow 0.25s var(--ease), background-color 0.25s, border-color 0.25s, filter 0.25s;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.btn .ico { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; flex: none; background: rgba(255, 255, 255, 0.08); }
+.btn .txt { display: flex; flex-direction: column; min-width: 0; }
+.btn b { font: 700 16.5px/1.15 var(--font-display); letter-spacing: 0.01em; }
+.btn small { margin-top: 3px; font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.btn .go { margin-left: auto; opacity: 0.55; transition: transform 0.25s var(--ease), opacity 0.25s; }
+.btn:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, 0.32); background-color: rgba(255, 255, 255, 0.09); }
+.btn:hover .go { transform: translateX(3px); opacity: 0.9; }
+.btn:active { transform: translateY(0) scale(0.985); transition-duration: 0.06s; }
+.btn[aria-busy="true"] { pointer-events: none; filter: saturate(0.6) brightness(0.9); }
+.btn[aria-busy="true"] .go { animation: spin 0.9s linear infinite; }
+.btn.primary {
+  color: var(--on-accent); border-color: transparent;
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-3) 120%);
+  background: linear-gradient(135deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 55%, var(--accent-3)) 100%);
+  box-shadow: 0 14px 34px -12px rgba(var(--accent-rgb), 0.85), 0 0 0 1px rgba(255, 255, 255, 0.12) inset, inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.btn.primary small { color: rgba(3, 16, 24, 0.68); }
+.btn.primary .ico { background: rgba(3, 16, 24, 0.14); }
+.btn.primary:hover { background-color: transparent; filter: brightness(1.06) saturate(1.05); box-shadow: 0 18px 44px -12px rgba(var(--accent-rgb), 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.6); }
+.btn.primary::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.45) 50%, transparent 65%) -150% 0 / 220% 100% no-repeat;
+  animation: sheen 4.5s 1.4s var(--ease) infinite;
+}
+.btn.mr { border-color: rgba(var(--accent-2-rgb), 0.5); background: linear-gradient(135deg, rgba(var(--accent-2-rgb), 0.16), rgba(255, 255, 255, 0.04)); }
+.btn.mr .ico { color: var(--accent-2); background: rgba(var(--accent-2-rgb), 0.14); }
+.btn.mr:hover { box-shadow: 0 12px 34px -14px rgba(var(--accent-2-rgb), 0.8); border-color: rgba(var(--accent-2-rgb), 0.75); }
+
+.status {
+  display: flex; align-items: flex-start; gap: 10px; margin: 2px 2px 0; padding: 10px 12px;
+  border-radius: 14px; font-size: 14px; line-height: 1.4; color: var(--ink-2);
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.status::before {
+  content: ''; flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%;
+  background: var(--ink-3); box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05);
+}
+.status[data-state="checking"]::before { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.status[data-state="ready"]::before { background: #4dff9a; box-shadow: 0 0 10px #4dff9a, 0 0 0 4px rgba(77, 255, 154, 0.12); }
+.status[data-state="none"]::before { background: var(--accent-2); box-shadow: 0 0 10px var(--accent-2), 0 0 0 4px rgba(var(--accent-2-rgb), 0.12); }
+.status[data-state="error"]::before { background: #ff6b6b; }
+.status > span { flex: 1; min-width: 0; }
+.status strong { color: var(--ink); font-weight: 600; }
+
+details.tips { border-radius: 16px; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.07); }
+details.tips summary {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; cursor: pointer;
+  list-style: none; font-weight: 600; font-size: 14.5px; color: var(--ink-2); border-radius: 16px;
+}
+details.tips summary::-webkit-details-marker { display: none; }
+details.tips summary .chev { margin-left: auto; transition: transform 0.3s var(--ease); opacity: 0.7; }
+details.tips[open] summary .chev { transform: rotate(180deg); }
+details.tips summary:hover { color: var(--ink); }
+.tips ol { margin: 0; padding: 0 14px 14px; list-style: none; counter-reset: tip; display: grid; gap: 10px; }
+.tips li { counter-increment: tip; display: grid; grid-template-columns: 26px 1fr; gap: 10px; font-size: 14px; line-height: 1.42; color: var(--ink-2); }
+.tips li::before {
+  content: counter(tip); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  font: 700 12px/1 var(--font-display); color: var(--accent); background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.3);
+}
+.tips li b { color: var(--ink); font-weight: 600; }
+.tips kbd { font: 600 12.5px var(--font-body); padding: 1px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); }
+
+.foot { margin: 0; font-size: 12.5px; color: var(--ink-3); letter-spacing: 0.02em; animation: rise 0.9s 0.24s var(--ease) both; }
+.foot span + span::before { content: '·'; margin: 0 8px; opacity: 0.7; }
+
+/* phones (portrait): brand on top, the blob in the middle, actions at the bottom */
+@media (max-width: 899px) {
+  .landing { justify-content: space-between; }
+  .card { margin: 0 auto; }
+  .foot { display: none; }
+}
+/* laptop / desktop / Quest Browser window: a column on the left, the live blob on the right */
+@media (min-width: 900px) and (min-height: 600px) {
+  .landing { justify-content: center; padding-left: max(var(--pad-l), clamp(36px, 7vw, 120px)); gap: 26px; }
+  .brand, .card { width: min(450px, 38vw); max-width: none; }
+  .brand { width: min(560px, 44vw); }
+  .foot { position: absolute; left: max(var(--pad-l), clamp(36px, 7vw, 120px)); bottom: var(--pad-b); }
+  .btn { min-height: 70px; }
+}
+@media (min-width: 900px) and (max-height: 819px) { .foot { display: none; } }
+/* short landscape (phones on their side): brand top-left, actions bottom-right, the blob in between */
+@media (max-height: 599px) and (orientation: landscape) {
+  .landing { justify-content: flex-start; gap: 10px; padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .brand { width: min(400px, 46vw); }
+  .card { position: absolute; right: var(--pad-r); bottom: max(12px, env(safe-area-inset-bottom)); width: min(340px, 42vw); max-height: calc(100% - 24px); overflow: auto; }
+  .logo .mark { width: 40px; }
+  .wordmark { font-size: 30px; }
+  .tagline { margin-top: 8px; font-size: 14.5px; max-width: 46ch; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .chips, .foot { display: none; }
+  .card { margin: 0; padding: 10px; gap: 8px; border-radius: 22px; }
+  .btn { min-height: 52px; padding: 7px 14px 7px 8px; border-radius: 15px; }
+  .btn .ico { width: 38px; height: 38px; border-radius: 12px; }
+  .btn small { display: none; }
+  .status { padding: 8px 10px; font-size: 13px; }
+  details.tips summary { min-height: 42px; }
+  details.tips[open] { position: absolute; z-index: 5; left: var(--pad-l); right: var(--pad-r); bottom: var(--pad-b); max-height: calc(100% - 24px); overflow: auto; background: var(--glass-2); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+}
+@media (max-height: 420px) and (orientation: landscape) {
+  .tagline { display: none; }
+}
+@media (max-height: 599px) and (orientation: landscape) and (min-width: 760px) {
+  .mode { min-width: 0; padding: 0 12px; }
+  .mode svg.i { display: none; }
+}
+
+/* ===== desktop toolbar (after "Play on this screen") ===== */
+#toolbar { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+#toolbar.is-hidden .bar { opacity: 0; visibility: hidden; transition: opacity 0.25s, transform 0.25s var(--ease), visibility 0s linear 0.25s; }
+#toolbar.is-hidden .bar-top-l, #toolbar.is-hidden .bar-top-r { transform: translateY(-10px); }
+#toolbar.is-hidden .bar-bottom { transform: translateY(14px); }
+.bar {
+  position: absolute; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 20px;
+  pointer-events: auto; transition: opacity 0.4s var(--ease), transform 0.5s var(--spring), visibility 0s;
+}
+.bar-top-l { top: var(--pad-t); left: var(--pad-l); }
+.bar-top-r { top: var(--pad-t); right: var(--pad-r); }
+.bar-bottom { bottom: var(--pad-b); left: 0; right: 0; margin: 0 auto; width: max-content; flex-wrap: wrap; justify-content: center; max-width: calc(100% - var(--pad-l) - var(--pad-r)); gap: 8px; padding: 7px; border-radius: 24px; }
+.tb-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-width: 48px; height: 48px; padding: 0 12px; border-radius: 15px; border: 1px solid transparent;
+  background: transparent; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--ink-2);
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s, transform 0.15s var(--ease);
+  touch-action: manipulation; user-select: none; -webkit-user-select: none;
+}
+.tb-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
+.tb-btn:active { transform: scale(0.94); }
+.tb-btn.icon-only { padding: 0; width: 48px; }
+.tb-btn .lbl { white-space: nowrap; }
+.tb-btn[aria-pressed="true"].toggle { color: var(--ink); }
+.tb-btn.toggle .pill { width: 30px; height: 18px; border-radius: 99px; background: rgba(255, 255, 255, 0.14); position: relative; transition: background-color 0.25s; flex: none; }
+.tb-btn.toggle .pill::after { content: ''; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: #c8cde0; transition: transform 0.3s var(--spring), background-color 0.25s; }
+.tb-btn.toggle[aria-pressed="true"] .pill { background: var(--accent); box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.6); }
+.tb-btn.toggle[aria-pressed="true"] .pill::after { transform: translateX(12px); background: #fff; }
+.tb-btn.dim { opacity: 0.55; }
+#btn-sound .i-off { display: none; }
+#btn-sound[aria-pressed="false"] .i-on { display: none; }
+#btn-sound[aria-pressed="false"] .i-off { display: block; }
+#btn-reform.spin svg { animation: implode 0.6s var(--ease); }
+#btn-home .mark { width: 34px; height: 34px; }
+.sep { width: 1px; height: 28px; background: var(--stroke); flex: none; }
+
+.modes { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 18px; background: rgba(0, 0, 0, 0.25); --i: 0; }
+.modes::before {
+  content: ''; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px - 4px) / 3);
+  border-radius: 15px; transform: translateX(calc(var(--i) * (100% + 2px)));
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.95), color-mix(in srgb, var(--accent) 55%, var(--accent-3)));
+  box-shadow: 0 6px 22px -6px rgba(var(--accent-rgb), 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.45s var(--spring), background 0.4s;
+}
+.mode {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 46px; min-width: 104px; padding: 0 14px; border: 0; border-radius: 15px; background: transparent; cursor: pointer;
+  font: 700 13px/1 var(--font-display); letter-spacing: 0.01em; color: var(--ink-2); white-space: nowrap;
+  transition: color 0.3s; touch-action: manipulation;
+}
+.mode:hover { color: var(--ink); }
+.mode[aria-checked="true"] { color: var(--on-accent); }
+.mode svg.i { width: 20px; height: 20px; }
+
+.themes { display: flex; gap: 0; padding: 0 2px; }
+.theme-swatch {
+  /* 44 px hit area, 36 px disc */
+  position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; flex: none;
+  background: none; transition: transform 0.25s var(--spring); touch-action: manipulation;
+}
+.theme-swatch::before {
+  content: ''; position: absolute; inset: 4px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background:
+    radial-gradient(circle at 66% 68%, var(--ca) 0 15%, transparent 17%),
+    radial-gradient(circle at 32% 62%, var(--c2) 0 17%, transparent 19%),
+    radial-gradient(circle at 48% 32%, var(--c1) 0 18%, transparent 20%),
+    radial-gradient(circle at 72% 36%, var(--c3) 0 13%, transparent 15%),
+    radial-gradient(circle at 50% 40%, var(--sky1) 0%, var(--sky0) 100%);
+  box-shadow: 0 4px 14px -4px var(--c1);
+  transition: box-shadow 0.25s;
+}
+.theme-swatch::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.5), transparent 32%); pointer-events: none; }
+.theme-swatch:hover { transform: scale(1.1); }
+.theme-swatch:focus-visible { outline-offset: -1px; }
+.theme-swatch[aria-checked="true"]::before { box-shadow: 0 0 0 2px rgba(5, 6, 15, 0.9), 0 0 0 4px #fff, 0 0 18px 2px var(--c1); }
+
+/* help popover, coach line, toast */
+.pop {
+  position: fixed; z-index: 6; top: calc(var(--pad-t) + 64px); right: var(--pad-r);
+  width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 160px); overflow: auto;
+  padding: 18px; border-radius: 22px; pointer-events: auto;
+  transform-origin: top right; animation: popin 0.3s var(--spring);
+}
+.pop h2 { margin: 0 0 12px; font: 700 15px/1.2 var(--font-display); letter-spacing: 0.02em; }
+.pop h3 { margin: 16px 0 8px; font: 600 12px/1 var(--font-body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); }
+.pop dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 14px; }
+.pop dt { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.pop dd { margin: 0; color: var(--ink-2); }
+.pop .close { position: absolute; top: 10px; right: 10px; }
+.pop .keys { color: var(--ink-2); font-size: 13.5px; line-height: 1.9; margin: 0; }
+.pop .note { color: var(--ink-2); font-size: 14px; line-height: 1.45; margin: 0; }
+.pop kbd { display: inline-block; min-width: 22px; text-align: center; font: 600 12px/20px var(--font-body); padding: 0 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14); color: var(--ink); }
+html.touch .pop .mouse-only, html:not(.touch) .pop .touch-first { display: none; }
+
+#coach {
+  position: fixed; z-index: 4; left: 0; right: 0; margin: 0 auto; width: max-content; bottom: calc(var(--pad-b) + 84px); transform: translateY(8px);
+  max-width: min(620px, calc(100vw - 32px)); padding: 10px 16px; border-radius: 999px; text-align: center;
+  font-size: 14.5px; color: var(--ink); opacity: 0; pointer-events: none; transition: opacity 0.45s, transform 0.45s var(--ease);
+  background: rgba(8, 10, 26, 0.6); border: 1px solid var(--stroke); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+#coach.show { opacity: 1; transform: none; }
+#coach b { color: var(--accent); font-weight: 600; }
+#toast {
+  position: fixed; z-index: 7; left: 0; right: 0; margin: 0 auto; width: max-content; top: calc(var(--pad-t) + 6px); transform: translateY(-16px);
+  max-width: min(520px, calc(100vw - 32px)); padding: 11px 18px; border-radius: 16px;
+  font-size: 14.5px; font-weight: 500; opacity: 0; pointer-events: none;
+  transition: opacity 0.3s, transform 0.4s var(--spring);
+}
+#toast.show { opacity: 1; transform: none; }
+
+@media (max-width: 759px) {
+  .bar-bottom { width: auto; left: var(--pad-l); right: var(--pad-r); max-width: 420px; }
+  .bar-bottom .sep { display: none; }
+  .modes { width: 100%; }
+  .mode { min-width: 0; padding: 0 8px; font-size: 12px; gap: 6px; }
+  .themes { width: 100%; justify-content: space-between; padding: 2px 2px 4px; }
+  .theme-swatch { flex: 1 1 0; width: auto; height: auto; max-width: 44px; aspect-ratio: 1; }
+  .tb-btn .lbl { display: none; }
+  .tb-btn.labeled { padding: 0; width: 48px; }
+  .tb-btn.toggle .pill { display: none; }
+  .tb-btn.toggle[aria-pressed="false"] svg { opacity: 0.45; }
+  #coach { bottom: calc(var(--pad-b) + 136px); border-radius: 18px; font-size: 13.5px; }
+  .pop { top: calc(var(--pad-t) + 62px); right: var(--pad-r); }
+}
+@media (max-width: 380px) {
+  .mode svg.i { display: none; }
+  .theme-swatch::before, .theme-swatch::after { inset: 3px; }
+}
+@media (max-width: 400px) {
+  .btn { gap: 12px; padding-right: 14px; }
+  .btn b { font-size: 15px; }
+  .btn .go { display: none; }
+}
+
+/* XR session running: the page is behind the headset view */
+html.in-xr .landing, html.in-xr #toolbar, html.in-xr .pop, html.in-xr #coach { visibility: hidden; opacity: 0; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes sheen { 0%, 70% { background-position: -150% 0; } 100% { background-position: 250% 0; } }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.7); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes popin { from { opacity: 0; transform: scale(0.94) translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes implode { 0% { transform: scale(1); } 40% { transform: scale(0.72) rotate(-30deg); } 100% { transform: scale(1) rotate(0); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="g-disk" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff3df0"/><stop offset=".45" stop-color="#8a6bff"/><stop offset="1" stop-color="#38e1ff"/></linearGradient>
+    <linearGradient id="g-hot" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd0fb"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#c9f8ff"/></linearGradient>
+    <radialGradient id="g-orb" cx="34%" cy="30%" r="72%"><stop offset="0" stop-color="#fff"/><stop offset=".22" stop-color="#aaf6ff"/><stop offset=".6" stop-color="#2ab7ff"/><stop offset="1" stop-color="#123c9a"/></radialGradient>
+    <radialGradient id="g-orbA" cx="34%" cy="30%" r="72%"><stop offset="0" stop-color="#fff"/><stop offset=".22" stop-color="#ffb3f7"/><stop offset=".6" stop-color="#ff3df0"/><stop offset="1" stop-color="#7a0f6e"/></radialGradient>
+    <filter id="f-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9"/></filter>
+  </defs>
+  <symbol id="i-mark" viewBox="0 0 512 512">
+    <g transform="translate(256 262) rotate(-16)">
+      <path d="M -196 0 A 196 58 0 0 1 196 0" fill="none" stroke="url(#g-disk)" stroke-width="26" stroke-linecap="round" opacity=".5"/>
+      <path d="M -118 6 A 118 112 0 0 1 118 6" fill="none" stroke="url(#g-disk)" stroke-width="20" stroke-linecap="round" filter="url(#f-blur)" opacity=".9"/>
+      <path d="M -112 6 A 112 106 0 0 1 112 6" fill="none" stroke="url(#g-hot)" stroke-width="8" stroke-linecap="round" opacity=".9"/>
+      <circle r="84" fill="#020208"/>
+      <circle r="86" fill="none" stroke="#c6f6ff" stroke-width="6"/>
+      <path d="M 200 0 A 200 62 0 0 1 -200 0" fill="none" stroke="url(#g-disk)" stroke-width="44" stroke-linecap="round" filter="url(#f-blur)" opacity=".85"/>
+      <path d="M 200 0 A 200 62 0 0 1 -200 0" fill="none" stroke="url(#g-disk)" stroke-width="32" stroke-linecap="round"/>
+      <path d="M 186 4 A 186 54 0 0 1 -186 4" fill="none" stroke="url(#g-hot)" stroke-width="8" stroke-linecap="round" opacity=".85"/>
+    </g>
+    <circle cx="404" cy="142" r="32" fill="url(#g-orb)"/>
+    <circle cx="330" cy="90" r="20" fill="url(#g-orb)"/>
+    <circle cx="106" cy="370" r="27" fill="url(#g-orbA)"/>
+    <circle cx="178" cy="416" r="15" fill="url(#g-orb)"/>
+  </symbol>
+  <symbol id="i-headset" viewBox="0 0 24 24"><path d="M4.5 8.5h15a2 2 0 0 1 2 2v4.2a2.3 2.3 0 0 1-2.3 2.3h-3.1a2 2 0 0 1-1.7-.95l-.9-1.45a1.75 1.75 0 0 0-3 0l-.9 1.45a2 2 0 0 1-1.7.95H4.8a2.3 2.3 0 0 1-2.3-2.3v-4.2a2 2 0 0 1 2-2Z"/><path d="M7 8.5 8.4 6h7.2L17 8.5"/></symbol>
+  <symbol id="i-mr" viewBox="0 0 24 24"><path d="M3 9V5.5A2.5 2.5 0 0 1 5.5 3H9M15 3h3.5A2.5 2.5 0 0 1 21 5.5V9M21 15v3.5a2.5 2.5 0 0 1-2.5 2.5H15M9 21H5.5A2.5 2.5 0 0 1 3 18.5V15"/><circle cx="12" cy="12" r="3.2"/><circle cx="17" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="7.6" cy="15.8" r="1.3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M5 3.5 18.5 11l-6 1.6-2.6 5.9Z"/><circle cx="18.5" cy="18.5" r="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5V4a1.5 1.5 0 0 1 3 0v7m0-5.5a1.5 1.5 0 0 1 3 0V12m0-4a1.5 1.5 0 0 1 3 0v6.5A7.5 7.5 0 0 1 12.5 22h-.6a6.5 6.5 0 0 1-5-2.4L3.6 15.4a1.6 1.6 0 0 1 2.3-2.2L8 15"/></symbol>
+  <symbol id="i-spiral" viewBox="0 0 24 24"><path d="M12 12c0-1.4 1.6-2.2 2.8-1.3 1.8 1.4.9 4.4-1.3 4.8-3.2.6-5.4-2.6-4.4-5.4C10.4 6.4 15 5.4 17.8 7.6c3.2 2.6 2.6 8-1 10.2"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="5" cy="17.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="19.5" cy="4.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-vacuum" viewBox="0 0 24 24"><path d="M10 7.5 16 10h5v4h-5l-6 2.5Z"/><ellipse cx="10" cy="12" rx="1.3" ry="4.5"/><circle cx="4.5" cy="9" r="1.3" fill="currentColor" stroke="none"/><circle cx="3" cy="13.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="6.2" cy="15.6" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-reform" viewBox="0 0 24 24"><path d="m4 4 4.5 4.5M20 4l-4.5 4.5M4 20l4.5-4.5M20 20l-4.5-4.5M4 8.5V4h4.5M20 8.5V4h-4.5M4 15.5V20h4.5M20 15.5V20h-4.5"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4.5h-4.5"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4Z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><path d="M9.2 9.3a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.2"/><circle cx="12" cy="18" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+
+<div id="stars" aria-hidden="true"></div>
+<canvas id="scene" aria-label="ORBHOLE — interactive 3D scene: move the mouse or your finger over it to play with the orbs"></canvas>
+
+<main id="landing" class="landing">
+  <header class="brand">
+    <h1 class="logo">
+      <svg class="mark" viewBox="0 0 512 512" aria-hidden="true"><use href="#i-mark"/></svg>
+      <span class="wordmark">ORBHOLE</span>
+    </h1>
+    <p class="tagline">300 glowing orbs float in <b>zero gravity</b> inside a glass box. Close your hand into a <b>black hole</b> to pull them in&nbsp;— then snap it open and blow them everywhere.</p>
+    <ul class="chips" aria-label="Features">
+      <li>Hand tracking</li><li>3 modes</li><li>8 themes</li>
+    </ul>
+  </header>
+
+  <section class="card glass" aria-label="Play">
+    <div class="xr-actions">
+      <button id="btn-vr" class="btn primary" type="button" hidden>
+        <span class="ico"><svg class="i" aria-hidden="true"><use href="#i-headset"/></svg></span>
+        <span class="txt"><b>Enter VR</b><small>Meta Quest · hand tracking</small></span>
+        <svg class="i go" aria-hidden="true"><use href="#i-arrow"/></svg>
+      </button>
+      <button id="btn-ar" class="btn mr" type="button" hidden>
+        <span class="ico"><svg class="i" aria-hidden="true"><use href="#i-mr"/></svg></span>
+        <span class="txt"><b>Enter Mixed Reality</b><small>The orbs float in your room</small></span>
+        <svg class="i go" aria-hidden="true"><use href="#i-arrow"/></svg>
+      </button>
+    </div>
+    <p id="xr-status" class="status" role="status" aria-live="polite" data-state="checking"><span>Checking for VR…</span></p>
+    <button id="btn-desktop" class="btn" type="button">
+      <span class="ico"><svg class="i" aria-hidden="true"><use href="#i-pointer"/></svg></span>
+      <span class="txt"><b>Play on this screen</b><small id="desktop-sub">With your mouse — no headset needed</small></span>
+      <svg class="i go" aria-hidden="true"><use href="#i-arrow"/></svg>
+    </button>
+    <details class="tips" id="quest-tips">
+      <summary><svg class="i" aria-hidden="true"><use href="#i-hand"/></svg>Quest tips<svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+      <ol>
+        <li><span>Turn on hand tracking: <b>Settings → Movement tracking → Hand tracking</b>.</span></li>
+        <li><span><b>Put the controllers down</b> — your hands are the controllers.</span></li>
+        <li><span><b>Close your hand</b> to pull the orbs in, <b>snap it wide open</b> to explode.</span></li>
+        <li><span>Menu: look at the <b>back of your left wrist</b> and tap the glowing button with your other index finger.</span></li>
+      </ol>
+    </details>
+  </section>
+
+  <p class="foot"><span>Made for Meta Quest</span><span>Runs in your browser</span><span>No download</span></p>
+</main>
+
+<div id="toolbar" class="is-hidden" hidden>
+  <div class="bar bar-top-l glass">
+    <button id="btn-home" class="tb-btn icon-only" type="button" aria-label="Back to the start screen (Enter VR)" title="Start screen">
+      <svg class="mark" viewBox="0 0 512 512" aria-hidden="true"><use href="#i-mark"/></svg>
+    </button>
+  </div>
+  <div class="bar bar-top-r glass">
+    <button id="btn-reform" class="tb-btn labeled" type="button" title="Reform the blob (R)">
+      <svg class="i" aria-hidden="true"><use href="#i-reform"/></svg><span class="lbl">Reform</span>
+    </button>
+    <button id="btn-autoreform" class="tb-btn labeled toggle" type="button" aria-pressed="true" title="Orbs float back on their own (A)">
+      <svg class="i" aria-hidden="true"><use href="#i-auto"/></svg><span class="lbl">Auto-reform</span><span class="pill" aria-hidden="true"></span>
+    </button>
+    <button id="btn-sound" class="tb-btn icon-only toggle" type="button" aria-pressed="true" aria-label="Sound" title="Sound (M)">
+      <svg class="i i-on" aria-hidden="true"><use href="#i-sound"/></svg><svg class="i i-off" aria-hidden="true"><use href="#i-mute"/></svg>
+    </button>
+    <button id="btn-help" class="tb-btn icon-only" type="button" aria-label="Controls" aria-expanded="false" aria-controls="help" title="Controls (H)">
+      <svg class="i" aria-hidden="true"><use href="#i-help"/></svg>
+    </button>
+  </div>
+  <div class="bar bar-bottom glass">
+    <div class="modes" role="radiogroup" aria-label="Mode">
+      <button id="mode-blackhole" class="mode" type="button" role="radio" aria-checked="true" data-mode="blackhole" title="Pull · Carry · Explode (1)">
+        <svg class="i" aria-hidden="true"><use href="#i-spiral"/></svg><span>Black Hole</span>
+      </button>
+      <button id="mode-sculpt" class="mode" type="button" role="radio" aria-checked="false" data-mode="sculpt" title="Push · Grab · Shape (2)">
+        <svg class="i" aria-hidden="true"><use href="#i-hand"/></svg><span>Sculpt</span>
+      </button>
+      <button id="mode-vacuum" class="mode" type="button" role="radio" aria-checked="false" data-mode="vacuum" title="Suck them all up (3)">
+        <svg class="i" aria-hidden="true"><use href="#i-vacuum"/></svg><span>Vacuum</span>
+      </button>
+    </div>
+    <span class="sep" aria-hidden="true"></span>
+    <div id="theme-swatches" class="themes" role="radiogroup" aria-label="Colour theme"></div>
+  </div>
+</div>
+
+<section id="help" class="pop glass" role="dialog" aria-modal="false" aria-labelledby="help-title" hidden>
+  <h2 id="help-title">How to play</h2>
+  <button class="tb-btn icon-only close" type="button" data-close aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+  <div class="mouse-only">
+    <h3>Mouse</h3>
+    <dl>
+      <dt>Move</dt><dd>Your hand</dd>
+      <dt>Hold left button</dt><dd>Close your hand: pull, grab or vacuum</dd>
+      <dt>Let go while moving</dt><dd>Throw the ball</dd>
+      <dt>Right-click / Space</dt><dd>Snap open: explode</dd>
+      <dt>Right-drag</dt><dd>Look around</dd>
+      <dt>Wheel</dt><dd>Hand nearer / further · <kbd>Ctrl</kbd> + wheel zooms</dd>
+    </dl>
+  </div>
+  <div>
+    <h3>Touch</h3>
+    <dl>
+      <dt>One finger</dt><dd>Closed hand that follows your finger</dd>
+      <dt>2nd-finger tap</dt><dd>Explode (or double-tap)</dd>
+      <dt>Two fingers</dt><dd>Drag to look around · pinch to zoom</dd>
+    </dl>
+  </div>
+  <div class="mouse-only">
+    <h3>Keys</h3>
+    <p class="keys"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> mode · <kbd>T</kbd> theme · <kbd>R</kbd> reform · <kbd>A</kbd> auto-reform · <kbd>M</kbd> sound · <kbd>C</kbd> recenter view · <kbd>F</kbd> stats · <kbd>H</kbd> help</p>
+  </div>
+  <h3>In VR</h3>
+  <p class="note">Close your hand to pull, snap it open to explode. Tap the glowing button on the back of your left wrist for the menu.</p>
+</section>
+
+<div id="coach" aria-live="polite"></div>
+<div id="toast" class="glass" role="status" aria-live="polite"></div>
+
+<noscript><p class="status" style="position:fixed;left:16px;right:16px;bottom:16px;z-index:9">ORBHOLE needs JavaScript to run.</p></noscript>
+
+<script>
+/* Boot hints before the game module loads (three.js is ~700 KB): pointer type, and a first guess at WebXR so
+   the status line is right immediately. DomUI.setSupport() replaces this once main.js has checked for real. */
+(function () {
+  var d = document.documentElement;
+  var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
+  d.classList.add(touch ? 'touch' : 'mouse');
+  var sub = document.getElementById('desktop-sub');
+  if (touch && sub) sub.textContent = 'Touch to play · no headset needed';
+  var st = document.getElementById('xr-status');
+  if (!('xr' in navigator) && st) {
+    st.dataset.state = 'none';
+    st.innerHTML = '<span></span>';
+    st.firstChild.textContent = window.isSecureContext === false
+      ? 'VR needs a secure (https) page — open the https:// address in the Meta Quest Browser. Or play with your ' + (touch ? 'finger' : 'mouse') + ' right here.'
+      : 'Open this page in the Meta Quest Browser to play in VR — or play with your ' + (touch ? 'finger' : 'mouse') + ' right here.';
+    document.getElementById('btn-desktop').classList.add('primary');
+  }
+  // If the game module fails to load, say so instead of "Checking…" forever.
+  window.__orbBootFail = function () {
+    if (!st || st.dataset.ready) return;
+    st.dataset.state = 'error';
+    st.innerHTML = '<span>The game could not load. Check your connection and reload the page.</span>';
+  };
+  window.addEventListener('error', function (e) {
+    var f = e && e.filename || '';
+    if (/\/src\/|three\.module/.test(f)) window.__orbBootFail();
+  });
+})();
+</script>
+<script type="module" src="src/main.js" onerror="window.__orbBootFail && window.__orbBootFail()"></script>
+</body>
+</html>

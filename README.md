@@ -7,6 +7,8 @@ spike pits, saw blades, landmines, wrecking balls and crushers. The rider is a j
 arms, legs and head can come off — and you win by reaching the finish flag with your head still attached.
 
 Each level is set in front of a real 360° photo panorama, with photo-textured ground, wood and metal.
+Every sound is a real recording: the electric motor whining up with speed, tyres on the ground, saw blades,
+breaking bones, explosions, sword swings, footsteps and a cheering crowd at the finish.
 The rider is a detailed, shaded stunt rider (helmet, stubble, tee, denim shorts, trainers) on a
 modern e-scooter with a working headlight.
 
@@ -84,6 +86,10 @@ Pick **Level Maker** on the menu to build your own level. The toolbar at the bot
   track, mines, saws (still or moving), crates, wrecking balls and crushers.
 - **Weapons**: cannons and spear guns that fire at the rider (aim, how often, power and timing are up to you),
   and exploding barrels that go off when anything hits them, setting off barrels next to them.
+- **Lasers**: a laser beam (aim it, set how far it reaches, make it blink), a laser gate (a blinking beam straight
+  up from the ground: time your run), a spinning laser that sweeps round, and a laser turret that follows you and
+  fires bolts. Beams cut through anything they touch, stop at walls and blocks, set off mines and barrels, and
+  can be blocked with a sword. Each comes in red, green, blue or purple.
 - **People**: a person, a sword fighter, a wanderer and a scaredy cat. Pick each one's clothes, what they do
   (stand still, wander, chase you, run away), whether they have a sword and which way they face.
   **Try it in sandbox** plays your level with no finish line, so you can roam around and meet them.
@@ -105,10 +111,11 @@ in their own Level Maker. Your own pictures stay on your device and are not part
 ## Working on it
 
 The whole game is `index.html`; the physics engine is [planck.js](https://github.com/piqnt/planck.js)
-in `vendor/` and the photos are in `assets/` (rebuild them with `python3 tools/make-assets.py`). `CLAUDE.md` explains how the code is laid out, how the ragdoll and gore work, and how to
+in `vendor/`, the photos are in `assets/` (rebuild them with `python3 tools/make-assets.py`) and the sounds are
+in `assets/sfx.js` (rebuild it with `python3 tools/make-sounds.py`). `CLAUDE.md` explains how the code is laid out, how the ragdoll and gore work, and how to
 build levels.
 
-To check that every level can still be finished after a change, and that the Level Maker and Sandbox still work:
+To check that every level can still be finished after a change, and that the Level Maker, Sandbox and lasers still work:
 
 ```
 npm install
@@ -127,5 +134,8 @@ The site is this repository served by GitHub Pages (Settings → Pages → Deplo
 
 Physics: planck.js (MIT licence, see `vendor/LICENSE-planck.txt`).
 
-Photos: panoramas and textures from [Poly Haven](https://polyhaven.com), CC0 (public domain). The full
-list is in `assets/CREDITS.md`.
+Photos: panoramas and textures from [Poly Haven](https://polyhaven.com), CC0 (public domain).
+
+Sounds: recordings from [Freesound](https://freesound.org), all CC0 (public domain).
+
+The full lists, with every author, are in `assets/CREDITS.md`.

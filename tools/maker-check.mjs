@@ -1,7 +1,7 @@
 // Level Maker and sandbox check for Scooter Mayhem: plays custom levels with every kind of object, drives the
 // editor like a player would (tabs, placing, dragging, materials, drawing ground, uploading pictures, saving,
-// sharing, test runs), feeds it hostile level data, then tries sandbox mode: walking, sword fights, riding
-// through people, getting off and on, respawning and the People tab. Built-in levels are covered by level-check.mjs.
+// sharing, test runs), feeds it hostile level data, then tries sandbox mode (walking, sword fights, riding
+// through people, getting off and on, respawning, the People tab) and the lasers. Built-in levels are covered by level-check.mjs.
 //
 // Usage: npm run check:maker      (about a minute; needs the same Playwright setup as npm run check)
 
@@ -113,7 +113,7 @@ console.log('\nThe editor');
   ok(await p.locator('#levels .lv').count() === 9 && await p.locator('#levels .lv.sb').count() === 1, 'menu shows 7 levels, Level Maker and Sandbox');
   await p.locator('#levels .lv.mk').click(); await p.waitForTimeout(300);
   ok(await p.locator('#ed').isVisible() && (await lv()).track.length === 6, 'editor opens with the example level');
-  ok(await p.locator('#edTabs .tab').count() === 8, 'eight tabs: ' + (await p.locator('#edTabs').textContent()));
+  ok(await p.locator('#edTabs .tab').count() === 9, 'nine tabs: ' + (await p.locator('#edTabs').textContent()));
 
   // track pieces still work and shift what comes after
   await add('track', 'p:ramp'); await add('track', 'p:spikepit');
@@ -353,6 +353,41 @@ console.log('\nPeople and sandbox');
     for (const k of ['fwd', 'back']) { S.IN[k] = 1; for (let i = 0; i < 2400; i++) { S.IN.gas = i % 240 < 3 ? 1 : 0; const b0 = S.G.blood.length; S.step(1); blood += Math.max(0, S.G.blood.length - b0); } S.IN[k] = 0; }
     const M = S.G; return { walker: M.me.kind === 'walker', blood, wounds: M.partList.reduce((n, q) => n + q.wounds.length, 0), hurt: M.partList.filter(q => q.hp < q.maxhp).length, cut: M.joints.filter(J => !J.alive).length }; });
   ok(walk.walker && walk.blood === 0 && walk.wounds === 0 && walk.hurt === 0 && walk.cut === 0, '40 s of walking and jumping on slopes and bumps does no harm: ' + JSON.stringify(walk));
+  await ctx.close();
+}
+
+console.log('\nLasers');
+{
+  const ctx = await b.newContext({ viewport: { width: 960, height: 540 } });
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => { errs.push('native dialog: ' + d.message()); d.dismiss(); });
+  await p.goto(URL); await p.waitForFunction(() => window.__SM && window.__SM.LEVELS); await p.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  const ride = (obj, T) => p.evaluate(([obj, T]) => { const S = window.__SM; S.ed.setCustom({ name: 'L', theme: 'night', haz: [], fin: null, track: [{ k: 'flat', l: 60 }], obj }); S.start(-1);
+    const G = S.G; S.IN.gas = 1; while (G.simT < T && !G.over) S.step(6); S.IN.gas = 0;
+    return { won: G.won, dead: G.dead, bailed: G.bailed, cause: G.cause, cut: G.joints.filter(J => !J.alive).length, objs: G.objs.map(O => ({ beam: O.beam && [+O.beam[2].toFixed(2), O.beam[4]], fired: O.fired > 0, done: !!O.done })) }; }, [obj, T]);
+  let r = await ride([{ k: 'laser', x: 30, y: 1.2, a: 180, l: 25, p: 0, o: 0, c: 0 }], 10);
+  ok(r.cause === 'laser' && r.cut > 0, 'a laser beam across the track cuts the rider: ' + JSON.stringify(r));
+  r = await ride([{ k: 'laser', x: 30, y: 1.2, a: 180, l: 25, p: 0, o: 0, c: 1 }, { k: 'box', x: 28, y: 1.5, w: 0.4, h: 3, a: 0, m: 'stone', f: 1 }], 2);
+  ok(r.objs[0].beam && Math.abs(r.objs[0].beam[0] - 28.2) < 0.1 && r.objs[0].beam[1] === 'block', 'a wall stops the beam: ' + JSON.stringify(r.objs[0]));
+  r = await ride([{ k: 'laser', x: 20, y: 0.16, a: -90, l: 3, p: 0, o: 0, c: 2 }], 9);
+  ok(r.won, 'riding over a laser emitter on the track does not trip the scooter: ' + JSON.stringify(r));
+  r = await ride([{ k: 'lspin', x: 22, y: 1.6, a: 0, l: 4, v: 120, c: 3 }], 8);
+  ok(r.cause === 'laser' || r.cut > 0, 'a spinning laser gets the rider: ' + JSON.stringify(r));
+  r = await ride([{ k: 'lturret', x: 40, y: 0.26, r: 25, p: 0.6, v: 30, c: 0 }], 9);
+  ok(r.objs[0].fired && (r.dead || r.bailed), 'a laser turret tracks and shoots the rider: ' + JSON.stringify(r));
+  r = await ride([{ k: 'laser', x: 30, y: 0.4, a: 180, l: 10, p: 0, o: 0, c: 0 }, { k: 'tnt', x: 24, y: 0.43, a: 0 }], 1);
+  ok(r.objs[1].done, 'a beam sets off an exploding barrel');
+  // the Lasers tab in the editor, colours, cleaning
+  await p.evaluate(() => window.__SM.menu()); await p.locator('#levels .lv.mk').click(); await p.waitForTimeout(200);
+  await p.locator('#edTabs [data-tab="lasers"]').click();
+  ok(await p.locator('#edItems [data-add]').count() === 4, 'Lasers tab: beam, gate, spinning laser, turret');
+  for (const a of ['o:laser', 'o:lgate', 'o:lspin', 'o:lturret']) { await p.evaluate(() => { window.__SM.cam.x += 3; }); await p.locator(`#edItems [data-add="${a}"]`).click(); await p.waitForTimeout(40); }
+  await p.locator('#edPanel [data-act="lcol"][data-v="2"]').click();
+  let L = await p.evaluate(() => window.__SM.ed.lvl.obj.slice(-4));
+  ok(L.map(o => o.k).join() === 'laser,laser,lspin,lturret' && L[1].a === 90 && L[1].p > 0 && L[3].c === 2, 'four lasers added, the gate points up and blinks, colour changes: ' + JSON.stringify(L.map(o => [o.k, o.a, o.p, o.c])));
+  const ev = await p.evaluate(() => { const S = window.__SM, lv = S.ed.newLevel(); lv.obj = [{ k: 'laser', x: 5, y: 1, a: 999, l: 999, p: -4, o: 7, c: 9 }, { k: 'lspin', x: 5, y: 1, v: 99999, l: 0, c: 'x' }, { k: 'lturret', x: 5, y: 0, r: 1e9, p: 0, v: -3, c: -1 }];
+    return S.ed.decode(S.ed.code(lv)).obj; });
+  ok(ev[0].a === 180 && ev[0].l === 40 && ev[0].p === 0 && ev[0].o === 1 && ev[0].c === 3 && ev[1].v === 360 && ev[1].l === 1 && ev[1].c === 0 && ev[2].r === 45 && ev[2].p === 0.3 && ev[2].v === 8 && ev[2].c === 0,
+    'laser values are clamped in links: ' + JSON.stringify(ev));
   await ctx.close();
 }
 
